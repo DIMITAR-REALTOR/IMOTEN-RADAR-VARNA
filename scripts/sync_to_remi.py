@@ -1,5 +1,7 @@
 import csv
+import glob
 import hashlib
+import json
 import math
 import os
 import re
@@ -190,6 +192,106 @@ def is_existing_url_duplicate(rejected_row):
     )
 
 
+HISTORY_SIGNATURE_FIELDS = (
+    "Тип_имот", "Тип_продавач", "Тип_сделка", "Локация-район", "Площ_квм",
+    "Цена", "Телефон", "Описание", "Снимка_URL", "Спешност",
+    "Ново_строителство", "От_инвеститор",
+)
+
+
+def collect_history(history_dir):
+    """Collect one current row per listing and only distinct historical states."""
+    files = sorted(
+        path for path in glob.glob(os.path.join(history_dir, "properties_varna_*.csv"))
+        if os.path.isfile(path)
+    )
+    latest_by_key = {}
+    first_seen = {}
+    last_seen = {}
+    last_signature = {}
+    last_price = {}
+    history_by_source = {}
+
+    for path in files:
+        filename = os.path.basename(path)
+        match = re.search(r"properties_varna_(\d{4}-\d{2}-\d{2})", filename)
+        if not match:
+            continue
+        day = match.group(1)
+        daily_rows = {}
+        with open(path, encoding="utf-8-sig", newline="") as handle:
+            for row in csv.DictReader(handle):
+                link = (row.get("Източник") or "").strip()
+                source = supported_source_from_url(link)
+                if not source:
+                    continue
+                listing_id = listing_id_from_url(link)
+                if not listing_id:
+                    continue
+                daily_rows[(source, listing_id)] = {
+                    str(key): (value or "").strip() for key, value in row.items()
+                }
+
+        for key, row in daily_rows.items():
+            source, listing_id = key
+            link = row.get("Източник", "")
+            signature = tuple(row.get(field, "") for field in HISTORY_SIGNATURE_FIELDS)
+            if last_signature.get(key) != signature:
+                price = row.get("Цена", "")
+                try:
+                    price_eur = float(price.replace(" ", "").replace(",", ".")) if price else None
+                except (ValueError, TypeError):
+                    price_eur = None
+                if price_eur is not None and not 0 <= price_eur <= 100_000_000:
+                    price_eur = None
+                if price_eur is not None and last_price.get(key) == price_eur:
+                    price_eur = None
+                elif price_eur is not None:
+                    last_price[key] = price_eur
+                history_by_source.setdefault(source, []).append({
+                    "source_listing_id": listing_id,
+                    "source_url": link,
+                    "captured_at": f"{day}T23:59:59Z",
+                    "snapshot": row,
+                    "price_eur": price_eur,
+                })
+                last_signature[key] = signature
+            first_seen.setdefault(key, day)
+            last_seen[key] = day
+            merged = latest_by_key.setdefault(key, {})
+            for field, value in row.items():
+                if value:
+                    merged[field] = value
+
+    return latest_by_key, first_seen, last_seen, history_by_source
+
+
+def merge_nonempty_rows(older, newer):
+    merged = dict(older)
+    for field, value in newer.items():
+        if value not in (None, ""):
+            merged[field] = value
+    return merged
+
+
+def current_complete_sources(path="data/source_snapshot_status.json"):
+    """Return sources that were refreshed by this run and whether all are fresh."""
+    expected = set(SOURCE_BY_HOST.values())
+    if not os.path.exists(path):
+        return expected, True
+    try:
+        with open(path, encoding="utf-8") as handle:
+            sources = json.load(handle).get("sources", {})
+    except (OSError, ValueError, json.JSONDecodeError):
+        return set(), False
+    fresh_hosts = {host for host, state in sources.items() if state.get("status") == "updated"}
+    fresh = {
+        source for host, source in SOURCE_BY_HOST.items()
+        if host in fresh_hosts or f"www.{host}" in fresh_hosts
+    }
+    return fresh, fresh == expected
+
+
 def main():
     api_url = os.environ.get("REMI_API_URL", "").rstrip("/")
     secret = os.environ.get("REMI_INGESTION_SECRET", "")
@@ -205,38 +307,79 @@ def main():
         print(f"ГРЕШКА: CSV файл не е намерен: {csv_path}")
         return 2
 
+    current_rows = []
+    with open(csv_path, encoding="utf-8-sig", newline="") as f:
+        current_rows = list(csv.DictReader(f))
+
+    include_history = os.environ.get("REMI_IMPORT_HISTORY", "").strip().lower() in {"1", "true", "yes"}
+    fresh_sources, all_sources_fresh = current_complete_sources()
+    history_latest, history_first_seen, history_last_seen, history_by_source = {}, {}, {}, {}
+    if include_history:
+        history_dir = os.environ.get("REMI_HISTORY_DIR", "data/history")
+        history_latest, history_first_seen, history_last_seen, history_by_source = collect_history(history_dir)
+
+    current_keys = set()
+    current_rows_by_key = {}
     by_source = {}
     skipped_unsupported = 0
     skipped_invalid = 0
     collapsed_duplicates = 0
     sanitized_prices = 0
     sanitized_photos = 0
-    with open(csv_path, encoding="utf-8-sig", newline="") as f:
-        for row in csv.DictReader(f):
-            prop = row_to_property(row)
-            source = supported_source_from_url(prop["source_url"])
-            if source is None:
-                skipped_unsupported += 1
-                continue
-            if not prop["source_listing_id"] or not is_http_url(prop["source_url"]):
-                skipped_invalid += 1
-                continue
-            if (row.get("Цена") or "").strip() and prop["price_eur"] is None:
-                sanitized_prices += 1
-            raw_photo = (row.get("Снимка_URL") or "").strip()
-            if raw_photo and prop["photo_url"] is None:
-                sanitized_photos += 1
-            source_properties = by_source.setdefault(source, {})
-            listing_id = prop["source_listing_id"]
-            existing = source_properties.get(listing_id)
-            if existing is None:
+    for raw_row in current_rows:
+        row = raw_row
+        link = (row.get("Източник") or "").strip()
+        source_hint = supported_source_from_url(link)
+        key = (source_hint, listing_id_from_url(link)) if source_hint else None
+        if include_history and key in history_latest:
+            row = merge_nonempty_rows(history_latest[key], row)
+        prop = row_to_property(row)
+        source = supported_source_from_url(prop["source_url"])
+        if source is None:
+            skipped_unsupported += 1
+            continue
+        if source not in fresh_sources:
+            continue
+        if not prop["source_listing_id"] or not is_http_url(prop["source_url"]):
+            skipped_invalid += 1
+            continue
+        if (row.get("Цена") or "").strip() and prop["price_eur"] is None:
+            sanitized_prices += 1
+        raw_photo = (row.get("Снимка_URL") or "").strip()
+        if raw_photo and prop["photo_url"] is None:
+            sanitized_photos += 1
+        source_properties = by_source.setdefault(source, {})
+        listing_id = prop["source_listing_id"]
+        current_keys.add((source, listing_id))
+        current_rows_by_key[(source, listing_id)] = row
+        existing = source_properties.get(listing_id)
+        if existing is None:
+            source_properties[listing_id] = prop
+        else:
+            collapsed_duplicates += 1
+            if property_quality(prop) > property_quality(existing):
                 source_properties[listing_id] = prop
-            else:
-                collapsed_duplicates += 1
-                if property_quality(prop) > property_quality(existing):
-                    source_properties[listing_id] = prop
 
     by_source = {source: list(properties.values()) for source, properties in by_source.items()}
+
+    historical_properties_by_source = {}
+    if include_history:
+        for (source, listing_id), raw_row in history_latest.items():
+            row = dict(raw_row)
+            if (source, listing_id) in current_keys:
+                # A blank current value must not erase the non-empty historical value.
+                current_row = current_rows_by_key.get((source, listing_id))
+                if current_row:
+                    row = merge_nonempty_rows(row, current_row)
+            prop = row_to_property(row)
+            prop["first_seen_at"] = f"{history_first_seen[(source, listing_id)]}T00:00:00Z"
+            prop["last_seen_at"] = f"{history_last_seen[(source, listing_id)]}T23:59:59Z"
+            prop["status"] = "active" if (source, listing_id) in current_keys else "removed"
+            historical_properties_by_source.setdefault(source, {})[listing_id] = prop
+        historical_properties_by_source = {
+            source: list(properties.values())
+            for source, properties in historical_properties_by_source.items()
+        }
 
     max_listings_raw = os.environ.get("REMI_MAX_LISTINGS", "").strip()
     if max_listings_raw:
@@ -259,6 +402,9 @@ def main():
         by_source = {}
         for source, prop in limited:
             by_source.setdefault(source, []).append(prop)
+        include_history = False
+        history_by_source = {}
+        historical_properties_by_source = {}
         print(f"Ограничен sync run: ще бъдат изпратени най-много {len(limited)} обяви.")
 
     row_count = sum(len(props) for props in by_source.values())
@@ -370,6 +516,78 @@ def main():
                     ingestion_failures.append(f"{source} партида {batch_no}: отхвърлени редове")
             batch_index += 1
 
+    if include_history and not max_listings_raw:
+        for source, properties in historical_properties_by_source.items():
+            for batch_no, batch in enumerate(chunks(properties, 250), start=1):
+                try:
+                    resp = post_json(
+                        f"{api_url}/api/v1/market/import",
+                        {
+                            "batch_id": f"{batch_id}-history-backfill",
+                            "source": source,
+                            "history_backfill": True,
+                            "properties": batch,
+                        },
+                        secret,
+                    )
+                except requests.RequestException as err:
+                    print(f"ГРЕШКА при архивния импорт {source}, партида {batch_no}: {err}")
+                    ingestion_failures.append(f"{source} архивни обяви партида {batch_no}: мрежова грешка")
+                    continue
+                if resp.status_code >= 400:
+                    print(f"ГРЕШКА при архивния импорт {source}, партида {batch_no}: HTTP {resp.status_code} {resp.text[:200]}")
+                    ingestion_failures.append(f"{source} архивни обяви партида {batch_no}: HTTP {resp.status_code}")
+                    continue
+                try:
+                    data = resp.json().get("data", {})
+                except (ValueError, AttributeError):
+                    ingestion_failures.append(f"{source} архивни обяви партида {batch_no}: невалиден JSON")
+                    continue
+                if data.get("received") != len(batch) or data.get("rejected", 0):
+                    print(f"ГРЕШКА: непълно потвърждение за архивния импорт {source}, партида {batch_no}")
+                    ingestion_failures.append(f"{source} архивни обяви партида {batch_no}: непълно потвърждение")
+                    continue
+                print(
+                    f"Архивен импорт {source}, партида {batch_no}: "
+                    f"получени {data.get('received')}, вкарани {data.get('inserted', 0)}, "
+                    f"актуализирани {data.get('updated', 0)}"
+                )
+
+        for source, observations in history_by_source.items():
+            for batch_no, batch in enumerate(chunks(observations, 100), start=1):
+                try:
+                    resp = post_json(
+                        f"{api_url}/api/v1/market/import",
+                        {"batch_id": f"{batch_id}-observations", "source": source, "history": batch},
+                        secret,
+                    )
+                except requests.RequestException as err:
+                    print(f"ГРЕШКА при историческите наблюдения {source}, партида {batch_no}: {err}")
+                    ingestion_failures.append(f"{source} наблюдения партида {batch_no}: мрежова грешка")
+                    continue
+                if resp.status_code >= 400:
+                    print(f"ГРЕШКА при историческите наблюдения {source}, партида {batch_no}: HTTP {resp.status_code} {resp.text[:200]}")
+                    ingestion_failures.append(f"{source} наблюдения партида {batch_no}: HTTP {resp.status_code}")
+                    continue
+                try:
+                    data = resp.json().get("data", {})
+                except (ValueError, AttributeError):
+                    ingestion_failures.append(f"{source} наблюдения партида {batch_no}: невалиден JSON")
+                    continue
+                if data.get("history_received") != len(batch) or data.get("history_unmatched", 0):
+                    print(f"ГРЕШКА: непълно потвърждение за наблюденията {source}, партида {batch_no}")
+                    ingestion_failures.append(
+                        f"{source} наблюдения партида {batch_no}: непълно потвърждение; "
+                        f"без свързан запис {data.get('history_unmatched', 0)}"
+                    )
+                    continue
+                print(
+                    f"История {source}, партида {batch_no}: "
+                    f"получени {data.get('history_received')}, "
+                    f"нови snapshot-и {data.get('history_inserted', 0)}, "
+                    f"нови ценови точки {data.get('history_price_points_inserted', 0)}"
+                )
+
     if skipped_invalid:
         print("Съпоставянето няма да бъде стартирано заради обяви с невалидни URL/ID.")
         return 5
@@ -396,8 +614,8 @@ def main():
         observed_sources = set(by_source)
         complete_snapshot = (
             not bool(max_listings_raw)
-            and not skipped_unsupported
             and observed_sources == expected_sources
+            and all_sources_fresh
         )
         if not complete_snapshot:
             print(

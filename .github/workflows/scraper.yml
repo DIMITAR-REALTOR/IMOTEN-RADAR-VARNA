@@ -8,6 +8,12 @@ on:
   schedule:
     - cron: '0 9 * * *'
   workflow_dispatch:
+    inputs:
+      import_history:
+        description: 'Еднократен пълен импорт на архивираните обяви и ценовата история в REMI'
+        required: true
+        default: false
+        type: boolean
 
 permissions:
   contents: write
@@ -412,4 +418,5 @@ jobs:
         env:
           REMI_API_URL: ${{ secrets.REMI_API_URL }}
           REMI_INGESTION_SECRET: ${{ secrets.REMI_INGESTION_SECRET }}
+          REMI_IMPORT_HISTORY: ${{ inputs.import_history }}
         run: python -u scripts/sync_to_remi.py
