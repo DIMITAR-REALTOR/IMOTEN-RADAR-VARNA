@@ -19,6 +19,7 @@ BG_MONTHS = {
 DEAL_TYPE_MAP = {"продажба": "sale", "наем": "rent"}
 
 SOURCE_BY_HOST = {"olx.bg": "olx_bg", "alo.bg": "alo_bg", "imot.bg": "imot_bg"}
+HISTORICAL_SOURCE_BY_HOST = {**SOURCE_BY_HOST, "fakti.bg": "fakti_bg"}
 BATCH_SIZE = 50
 
 
@@ -29,7 +30,7 @@ def supported_source_from_url(url):
     host = (parsed.hostname or "").lower()
     if host.startswith("www."):
         host = host[4:]
-    return SOURCE_BY_HOST.get(host)
+    return HISTORICAL_SOURCE_BY_HOST.get(host)
 
 
 def source_from_url(url):

@@ -378,8 +378,18 @@ jobs:
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "github-actions[bot]@github.com"
-          git add data/properties_varna.csv data/history/ data/photos/ docs/ data/manual_property_corrections.csv data/last_full_snapshot.json
-          git add data/source_snapshot_status.json
+          for path in \
+            data/properties_varna.csv \
+            data/history/ \
+            data/photos/ \
+            docs/ \
+            data/manual_property_corrections.csv \
+            data/last_full_snapshot.json \
+            data/source_snapshot_status.json; do
+            if [[ -e "$path" ]]; then
+              git add -- "$path"
+            fi
+          done
           data_changes="$(git diff --cached --name-status -- data/)"
           if [[ -n "$data_changes" ]]; then
             while IFS=$'\t' read -r status path; do
