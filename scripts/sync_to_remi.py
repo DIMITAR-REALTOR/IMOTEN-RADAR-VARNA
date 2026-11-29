@@ -1,4 +1,5 @@
 import csv
+import gzip
 import glob
 import hashlib
 import json
@@ -255,6 +256,37 @@ def collect_history(history_dir):
     return latest_by_key, first_seen, last_seen, history_by_source
 
 
+def collect_checkpoint_rows(checkpoint_dir):
+    """Load durably checkpointed rows from an interrupted scrape for REMI sync."""
+    if not checkpoint_dir or not os.path.isdir(checkpoint_dir):
+        return []
+
+    rows = []
+    paths = sorted(
+        path for pattern in ("**/*.jsonl", "**/*.jsonl.gz")
+        for path in glob.glob(os.path.join(checkpoint_dir, pattern), recursive=True)
+        if os.path.isfile(path)
+    )
+    for path in paths:
+        opener = gzip.open if path.endswith(".gz") else open
+        with opener(path, "rt", encoding="utf-8-sig") as handle:
+            for line_number, line in enumerate(handle, start=1):
+                if not line.strip():
+                    continue
+                row = json.loads(line)
+                if not isinstance(row, dict):
+                    raise ValueError(f"Невалиден checkpoint ред: {path}:{line_number}")
+                link = (row.get("Източник") or row.get("Линк") or "").strip()
+                if not supported_source_from_url(link):
+                    continue
+                # Checkpoints are written before the final CSV pass normalizes
+                # IDs. Always use the same canonical URL hash as the final CSV.
+                row["Източник"] = link
+                row["ID_обява"] = listing_id_from_url(link)
+                rows.append(row)
+    return rows
+
+
 def merge_nonempty_rows(older, newer):
     merged = dict(older)
     for field, value in newer.items():
@@ -300,6 +332,19 @@ def main():
     with open(csv_path, encoding="utf-8-sig", newline="") as f:
         current_rows = list(csv.DictReader(f))
 
+    checkpoint_dir = os.environ.get("REMI_CHECKPOINT_DIR", "").strip()
+    checkpoint_rows = collect_checkpoint_rows(checkpoint_dir)
+    checkpoint_keys = {
+        (supported_source_from_url(row.get("Източник")), row.get("ID_обява"))
+        for row in checkpoint_rows
+    }
+    if checkpoint_rows:
+        current_rows.extend(checkpoint_rows)
+        print(
+            f"Добавени са {len(checkpoint_rows)} реда от запазени scrape checkpoint-и "
+            "към REMI импорта."
+        )
+
     include_history = os.environ.get("REMI_IMPORT_HISTORY", "").strip().lower() in {"1", "true", "yes"}
     fresh_sources, all_sources_fresh = current_complete_sources()
     history_latest, history_first_seen, history_last_seen, history_by_source = {}, {}, {}, {}
@@ -327,7 +372,7 @@ def main():
         if source is None:
             skipped_unsupported += 1
             continue
-        if source not in fresh_sources:
+        if (source, prop["source_listing_id"]) not in checkpoint_keys and source not in fresh_sources:
             continue
         if not prop["source_listing_id"] or not is_http_url(prop["source_url"]):
             skipped_invalid += 1
@@ -367,7 +412,12 @@ def main():
             prop = row_to_property(row)
             prop["first_seen_at"] = f"{history_first_seen[(source, listing_id)]}T00:00:00Z"
             prop["last_seen_at"] = f"{history_last_seen[(source, listing_id)]}T23:59:59Z"
-            prop["status"] = "active" if (source, listing_id) in current_keys else "removed"
+            if source in fresh_sources:
+                prop["status"] = "active" if (source, listing_id) in current_keys else "removed"
+            else:
+                # An incomplete source cannot prove that unseen listings went
+                # inactive. Omit status so REMI preserves any known value.
+                prop.pop("status", None)
             historical_properties_by_source.setdefault(source, {})[listing_id] = prop
         historical_properties_by_source = {
             source: list(properties.values())

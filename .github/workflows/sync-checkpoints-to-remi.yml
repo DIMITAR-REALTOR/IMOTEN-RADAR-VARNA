@@ -1,0 +1,63 @@
+name: REMI - Resume archived scrape checkpoints
+
+on:
+  workflow_dispatch:
+    inputs:
+      checkpoint_run_id:
+        description: GitHub Actions run ID whose checkpoint archive should be synced
+        required: true
+        type: string
+      import_history:
+        description: Import historical listings and observations as well
+        required: true
+        default: true
+        type: boolean
+
+concurrency:
+  group: remi-market-ingestion
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  sync-checkpoints:
+    name: Sync archived checkpoint rows into REMI
+    runs-on: ubuntu-latest
+    timeout-minutes: 360
+    steps:
+      - name: Checkout repo
+        uses: actions/checkout@v7
+
+      - name: Python 3.11
+        uses: actions/setup-python@v7
+        with:
+          python-version: '3.11'
+
+      - name: Install Python dependencies
+        run: pip install -r requirements.txt
+
+      - name: Verify archived checkpoint directory
+        env:
+          CHECKPOINT_RUN_ID: ${{ inputs.checkpoint_run_id }}
+        run: |
+          case "$CHECKPOINT_RUN_ID" in
+            ''|*[!0-9]*) echo "Invalid checkpoint run ID"; exit 2 ;;
+          esac
+          checkpoint_dir="data/scrape_checkpoints/run-${CHECKPOINT_RUN_ID}"
+          if [[ ! -d "$checkpoint_dir" ]]; then
+            echo "No archived checkpoint directory found for run ${CHECKPOINT_RUN_ID}"
+            exit 2
+          fi
+          if ! find "$checkpoint_dir" -type f -name '*.jsonl.gz' -print -quit | grep -q .; then
+            echo "No compressed JSONL checkpoints found for run ${CHECKPOINT_RUN_ID}"
+            exit 2
+          fi
+
+      - name: Import archived listings and history into REMI
+        env:
+          REMI_API_URL: ${{ secrets.REMI_API_URL }}
+          REMI_INGESTION_SECRET: ${{ secrets.REMI_INGESTION_SECRET }}
+          REMI_IMPORT_HISTORY: ${{ inputs.import_history }}
+          REMI_CHECKPOINT_DIR: data/scrape_checkpoints/run-${{ inputs.checkpoint_run_id }}
+        run: python -u scripts/sync_to_remi.py
