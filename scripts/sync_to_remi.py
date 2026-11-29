@@ -276,6 +276,12 @@ def collect_checkpoint_rows(checkpoint_dir):
                 row = json.loads(line)
                 if not isinstance(row, dict):
                     raise ValueError(f"Невалиден checkpoint ред: {path}:{line_number}")
+                # CSV imports expose strings for every field; normalize JSONL
+                # values the same way, including numeric prices and areas.
+                row = {
+                    str(key): "" if value is None else str(value)
+                    for key, value in row.items()
+                }
                 link = (row.get("Източник") or row.get("Линк") or "").strip()
                 if not supported_source_from_url(link):
                     continue
