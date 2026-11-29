@@ -137,7 +137,7 @@ jobs:
   scrape-olx:
     name: Обход OLX.bg (самостоятелен максимум)
     runs-on: ubuntu-latest
-    timeout-minutes: 360
+    timeout-minutes: 150
     permissions:
       contents: read
     steps:
@@ -161,15 +161,15 @@ jobs:
           playwright install --with-deps chromium
 
       - name: Scrape OLX.bg into a temporary partition
-        timeout-minutes: 350
+        timeout-minutes: 140
         env:
           MAX_PAGES: 20
           MAX_ALO_PAGES: 0
           MAX_IMOT_PAGES: 0
-          MAX_OLX_PAGES: 65
+          MAX_OLX_PAGES: 25
           MAX_OLX_PRIVATE_PAGES: 10
           MAX_OLX_PRIVATE_RENT_PAGES: 15
-          MAX_OLX_AGENCY_PAGES: 30
+          MAX_OLX_AGENCY_PAGES: 25
           SCRAPE_ALO: '0'
           SCRAPE_IMOT: '0'
           SCRAPE_OLX: '1'
@@ -299,9 +299,14 @@ jobs:
               exit 1
             fi
           done <<< "$changes"
+          if git diff --cached --quiet -- "$archive"; then
+            echo "Partial checkpoints for run ${GITHUB_RUN_ID} are already archived."
+            exit 0
+          fi
           git config user.name "github-actions[bot]"
           git config user.email "github-actions[bot]@github.com"
           git commit -m "data: archive partial scrape ${GITHUB_RUN_ID}"
+          git pull --rebase origin main
           git push
 
   merge-and-publish:
@@ -310,6 +315,9 @@ jobs:
     needs: [scrape-non-olx, scrape-olx, archive-partial-checkpoints]
     runs-on: ubuntu-latest
     timeout-minutes: 30
+    concurrency:
+      group: remi-market-ingestion
+      cancel-in-progress: false
     steps:
       - name: Checkout repo
         uses: actions/checkout@v7
@@ -421,6 +429,7 @@ jobs:
             echo "Няма промени за публикуване"
           else
             git commit -m "📊 Обяви $(date +'%d.%m.%Y')"
+            git pull --rebase origin main
             git push
           fi
 
@@ -429,4 +438,53 @@ jobs:
           REMI_API_URL: ${{ secrets.REMI_API_URL }}
           REMI_INGESTION_SECRET: ${{ secrets.REMI_INGESTION_SECRET }}
           REMI_IMPORT_HISTORY: ${{ inputs.import_history }}
+        run: python -u scripts/sync_to_remi.py
+
+  sync-checkpoints-to-remi:
+    name: Изпращане на checkpoint-и към REMI при непълен run
+    if: >-
+      always() &&
+      (needs.scrape-non-olx.result != 'success' ||
+       needs.scrape-olx.result != 'success' ||
+       needs.merge-and-publish.result != 'success')
+    needs: [scrape-non-olx, scrape-olx, archive-partial-checkpoints, merge-and-publish]
+    runs-on: ubuntu-latest
+    timeout-minutes: 360
+    concurrency:
+      group: remi-market-ingestion
+      cancel-in-progress: false
+    steps:
+      - name: Checkout repo
+        uses: actions/checkout@v7
+
+      - name: Python 3.11
+        uses: actions/setup-python@v7
+        with:
+          python-version: '3.11'
+
+      - name: Install Python dependencies
+        run: pip install -r requirements.txt
+
+      - name: Download non-OLX listing checkpoints
+        if: always()
+        continue-on-error: true
+        uses: actions/download-artifact@v7
+        with:
+          name: scrape-checkpoints-non-olx
+          path: data/staging/checkpoints
+
+      - name: Download OLX listing checkpoints
+        if: always()
+        continue-on-error: true
+        uses: actions/download-artifact@v7
+        with:
+          name: scrape-checkpoints-olx
+          path: data/staging/checkpoints
+
+      - name: Изпращане на запазените обяви и история в REMI
+        env:
+          REMI_API_URL: ${{ secrets.REMI_API_URL }}
+          REMI_INGESTION_SECRET: ${{ secrets.REMI_INGESTION_SECRET }}
+          REMI_IMPORT_HISTORY: ${{ inputs.import_history }}
+          REMI_CHECKPOINT_DIR: data/staging/checkpoints
         run: python -u scripts/sync_to_remi.py
