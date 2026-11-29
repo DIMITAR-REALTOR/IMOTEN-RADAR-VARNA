@@ -7,7 +7,7 @@ import os
 import re
 import sys
 from datetime import datetime, timezone
-from urllib.parse import parse_qs, urlparse, urlunparse
+from urllib.parse import urlparse, urlsplit, urlunsplit
 
 import requests
 
@@ -40,30 +40,18 @@ def source_from_url(url):
 
 
 def listing_id_from_url(url):
-    """Return the portal's stable listing id, with a canonical URL fallback."""
-    parsed = urlparse(url or "")
-    source = supported_source_from_url(url)
-    path = parsed.path or ""
-    match = None
-    if source == "olx_bg":
-        match = re.search(r"-(ID[A-Za-z0-9]+)\.html(?:$|/)", path, re.IGNORECASE)
-        if not match:
-            match = re.search(r"-(\d+)\.html(?:$|/)", path)
-    elif source == "alo_bg":
-        match = re.search(r"-(\d+)/?$", path) or re.search(r"/(\d+)/?$", path)
-    elif source == "imot_bg":
-        match = re.search(r"/obiava-([A-Za-z0-9]+)-", path, re.IGNORECASE)
-        if not match:
-            ids = parse_qs(parsed.query).get("adv") or []
-            if ids and ids[0].strip():
-                return ids[0].strip()
-    if match:
-        return match.group(1)
-
-    # Query parameters on listing pages can be tracking/search metadata; omit
-    # them from the fallback key so the same listing keeps one identity.
-    canonical = urlunparse((parsed.scheme.lower(), parsed.netloc.lower(), path.rstrip("/"), "", "", ""))
-    return hashlib.sha256(canonical.encode("utf-8")).hexdigest()[:24] if canonical else ""
+    """Mirror scraper_safety.stable_listing_id for archive rows without an ID."""
+    parsed = urlsplit(url or "")
+    canonical = urlunsplit(
+        (
+            parsed.scheme.lower(),
+            parsed.netloc.lower(),
+            parsed.path.rstrip("/"),
+            "",
+            "",
+        )
+    )
+    return hashlib.sha1(canonical.encode("utf-8")).hexdigest()[:16] if canonical else ""
 
 
 def parse_published_at(raw):
@@ -99,7 +87,7 @@ def normalize_seller_type(raw):
 def row_to_property(row):
     # The scraper's published CSV keeps the canonical listing URL in "Източник";
     # "Линк" and "ID_обява" are internal columns omitted from that export.
-    link = (row.get("Линк") or row.get("Източник") or "").strip()
+    link = (row.get("Източник") or row.get("Линк") or "").strip()
     description = (row.get("Описание") or "").strip()
     title = description.split(".")[0].strip()[:200] if description else (link or "Пазарен имот")
 
@@ -222,7 +210,7 @@ def collect_history(history_dir):
         daily_rows = {}
         with open(path, encoding="utf-8-sig", newline="") as handle:
             for row in csv.DictReader(handle):
-                link = (row.get("Източник") or "").strip()
+                link = (row.get("Източник") or row.get("Линк") or "").strip()
                 source = supported_source_from_url(link)
                 if not source:
                     continue
@@ -235,7 +223,7 @@ def collect_history(history_dir):
 
         for key, row in daily_rows.items():
             source, listing_id = key
-            link = row.get("Източник", "")
+            link = row.get("Източник") or row.get("Линк") or ""
             signature = tuple(row.get(field, "") for field in HISTORY_SIGNATURE_FIELDS)
             if last_signature.get(key) != signature:
                 price = row.get("Цена", "")
@@ -367,6 +355,10 @@ def main():
     if include_history:
         for (source, listing_id), raw_row in history_latest.items():
             row = dict(raw_row)
+            # Historical snapshots and backfilled listing rows must use the
+            # same URL-derived key as the scraper's final CSV, even when an
+            # older archive has a portal-native or stale ID_обява value.
+            row["ID_обява"] = listing_id
             if (source, listing_id) in current_keys:
                 # A blank current value must not erase the non-empty historical value.
                 current_row = current_rows_by_key.get((source, listing_id))
