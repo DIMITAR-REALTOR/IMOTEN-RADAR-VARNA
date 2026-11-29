@@ -674,8 +674,12 @@ def main():
         sync_payload = {
             "complete_snapshot": complete_snapshot,
             "snapshot_started_at": batch_started_at.isoformat(timespec="seconds").replace("+00:00", "Z"),
-            "snapshot_sources": sorted(observed_sources),
         }
+        if complete_snapshot:
+            # The sync API accepts only the live scraper sources. Historical
+            # archives may also contain fakti_bg, and incomplete snapshots do
+            # not use this list to mark listings inactive anyway.
+            sync_payload["snapshot_sources"] = sorted(observed_sources)
         sync_resp = post_json(f"{api_url}/api/v1/market/sync", sync_payload, secret, timeout=120)
         if sync_resp.status_code == 200:
             sync_data = sync_resp.json().get("data", {})
