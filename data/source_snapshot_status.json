@@ -1,0 +1,21 @@
+{
+  "updated_at": "2026-11-29",
+  "sources": {
+    "olx.bg": {
+      "status": "stale",
+      "snapshot_date": null,
+      "listings": 1872,
+      "reason": "Непълен или липсващ обход; запазен е предишният snapshot."
+    },
+    "imot.bg": {
+      "status": "updated",
+      "snapshot_date": "2026-11-29",
+      "listings": 2113
+    },
+    "alo.bg": {
+      "status": "updated",
+      "snapshot_date": "2026-11-29",
+      "listings": 24
+    }
+  }
+}
