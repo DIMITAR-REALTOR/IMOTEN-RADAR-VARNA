@@ -726,8 +726,59 @@ OLX_MAX_PRICE_EUR = 100_000_000
 OLX_SAFE_RESULT_COUNT_PER_PART = 960
 
 
+def _iter_total_elements(obj):
+    """Yield every totalElements value found anywhere in a JSON structure."""
+    if isinstance(obj, dict):
+        for key, value in obj.items():
+            if key == "totalElements":
+                yield value
+            else:
+                yield from _iter_total_elements(value)
+    elif isinstance(obj, list):
+        for item in obj:
+            yield from _iter_total_elements(item)
+
+
 def olx_total_count(page) -> int | None:
-    """Read OLX's displayed result total when its page exposes one."""
+    """Read OLX's result total from window.__PRERENDERED_STATE__
+    totalElements, falling back to the visible-text regex.
+
+    When several totalElements values exist, prefer listing.listing.totalElements.
+    """
+    try:
+        content = page.content(timeout=5000)
+    except Exception:
+        content = ""
+    if content:
+        m = re.search(r'window\.__PRERENDERED_STATE__\s*=\s*(".*?");', content, re.S)
+        if m:
+            try:
+                decoded = json.loads(m.group(1))
+            except ValueError:
+                decoded = None
+            if isinstance(decoded, str):
+                try:
+                    state = json.loads(decoded)
+                except ValueError:
+                    state = None
+            else:
+                state = decoded
+            if isinstance(state, dict):
+                listing_block = state.get("listing")
+                inner = (
+                    listing_block.get("listing")
+                    if isinstance(listing_block, dict)
+                    else None
+                )
+                candidates = []
+                if isinstance(inner, dict) and "totalElements" in inner:
+                    candidates.append(inner["totalElements"])
+                candidates.extend(_iter_total_elements(state))
+                for value in candidates:
+                    try:
+                        return int(value)
+                    except (TypeError, ValueError):
+                        continue
     try:
         lines = page.locator("body").inner_text(timeout=5000).splitlines()[:35]
     except Exception:
