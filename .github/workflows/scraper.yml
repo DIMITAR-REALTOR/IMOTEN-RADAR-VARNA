@@ -137,7 +137,7 @@ jobs:
   scrape-olx:
     name: Обход OLX.bg (самостоятелен максимум)
     runs-on: ubuntu-latest
-    timeout-minutes: 150
+    timeout-minutes: 360
     permissions:
       contents: read
     steps:
@@ -161,7 +161,7 @@ jobs:
           playwright install --with-deps chromium
 
       - name: Scrape OLX.bg into a temporary partition
-        timeout-minutes: 140
+        timeout-minutes: 350
         env:
           MAX_PAGES: 20
           MAX_ALO_PAGES: 0
