@@ -1,5 +1,5 @@
 {
-  "updated_at": "2026-12-05",
+  "updated_at": "2026-12-06",
   "sources": {
     "olx.bg": {
       "status": "stale",
@@ -9,13 +9,14 @@
     },
     "imot.bg": {
       "status": "updated",
-      "snapshot_date": "2026-12-05",
-      "listings": 2094
+      "snapshot_date": "2026-12-06",
+      "listings": 2107
     },
     "alo.bg": {
-      "status": "updated",
+      "status": "stale",
       "snapshot_date": "2026-12-05",
-      "listings": 30
+      "listings": 30,
+      "reason": "Непълен или липсващ обход; запазен е предишният snapshot."
     }
   }
 }
