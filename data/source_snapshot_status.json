@@ -1,5 +1,5 @@
 {
-  "updated_at": "2026-12-12",
+  "updated_at": "2026-12-13",
   "sources": {
     "olx.bg": {
       "status": "stale",
@@ -9,13 +9,13 @@
     },
     "imot.bg": {
       "status": "updated",
-      "snapshot_date": "2026-12-12",
-      "listings": 2099
+      "snapshot_date": "2026-12-13",
+      "listings": 2086
     },
     "alo.bg": {
       "status": "updated",
-      "snapshot_date": "2026-12-12",
-      "listings": 26
+      "snapshot_date": "2026-12-13",
+      "listings": 23
     }
   }
 }
