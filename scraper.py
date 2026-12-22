@@ -1202,7 +1202,10 @@ ALO_DEAL_PASSES = [
         "hoteli-pochivni-stancii",
     ]),
 ]
-ALO_VARNA_QS = "region_id=3&location_ids=554"
+# ALO: user_type=user е реалният филтър „Частни обяви“ в новия интерфейс.
+# Филтърът се подава към всяка категория и страница; сесията се зарежда
+# от ALO_STORAGE_STATE_B64 (или общия BROWSER_STORAGE_STATE_B64).
+ALO_VARNA_QS = "user_type=user&location_ids=554&region_id=3"
 
 
 def scrape_alo(context, report=None) -> list[dict]:
