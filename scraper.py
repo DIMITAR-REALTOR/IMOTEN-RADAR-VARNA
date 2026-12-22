@@ -1266,10 +1266,11 @@ def scrape_alo(context, report=None) -> list[dict]:
                         pub_el = card.query_selector(".listtop-publisher span")
                         publisher = pub_el.inner_text().strip() if pub_el else ""
 
-                        # По-рано тук прескачахме обявите от агенции. Сега ги пазим,
-                        # само таг-нати — за да могат агенция vs. частно лице да се
-                        # анализират/сравняват после (виж "Тип_продавач" по-долу).
-                        seller_label = "агенция" if AGENCY_WORDS.search(f"{publisher} {title}") else "частно лице"
+                        # ALO резултатите се ограничават от самия сайт чрез
+                        # user_type=user (частни обяви). ALO не предоставя отделни
+                        # категории за инвеститори/строители; не извеждаме такива
+                        # типове от името на подателя.
+                        seller_label = "частно лице"
 
                         loc_el = card.query_selector(".listtop-item-address")
                         loc = loc_el.inner_text().strip() if loc_el else "Варна"
@@ -1341,7 +1342,8 @@ def scrape_alo(context, report=None) -> list[dict]:
                             "Тип_продавач": seller_label,
                             "Тип_сделка": deal_label,
                             "Ново_строителство": "YES" if is_new_build(desc_full) else "",
-                            "От_инвеститор": "YES" if is_from_investor(desc_full, publisher) else "",
+                            # ALO няма надежден сайтов признак за инвеститор/строител.
+                            "От_инвеститор": "",
                         }
                         rows.append(row)
                         checkpoint_listing("alo.bg", pass_name, row)
