@@ -1211,8 +1211,9 @@ ALO_VARNA_QS = "user_type=user&location_ids=554&region_id=3"
 def scrape_alo(context, report=None) -> list[dict]:
     """Сайтът смени изцяло структурата си (стар URL /obiavi/nedvizhimi-imoti/varna/
     вече връща 404). Ново: отделна категория на тип имот + филтър по регион/град
-    чрез query параметри region_id/location_ids (Варна = 3/554). Няма вече вграден
-    филтър "само частни лица" — филтрираме client-side по AGENCY_WORDS."""
+    чрез query параметри region_id/location_ids (Варна = 3/554) и филтър за
+    частни обяви user_type=user. Запазената ALO сесия се зарежда от
+    ALO_STORAGE_STATE_B64 или общия BROWSER_STORAGE_STATE_B64."""
     rows = []
     page = context.new_page()
 
