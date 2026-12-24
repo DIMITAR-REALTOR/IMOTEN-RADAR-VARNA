@@ -69,7 +69,8 @@ IMOT_FETCH_FULL_DESC = os.environ.get("IMOT_FETCH_FULL_DESC", "0") == "1"
 HISTORY_DIR  = "data/history"
 BGN_TO_EUR   = 1.95583
 
-PHONE_RE  = re.compile(r'(?<!\d)(?:\+359[\s\-]?|0)\d(?:[\s\-]?\d){8}(?!\d)')
+PHONE_RE = re.compile(r'(?<!\d)(?:\+359|00359|359|0)[\s()./-]*(?:\d[\s()./-]*){8,9}(?!\d)')
+PHONE_CANDIDATE_RE = re.compile(r'(?<!\d)(?:\+|00)?(?:359|0)[\s()./-]*(?:\d[\s()./-]*){7,11}(?!\d)')
 URGENT_RE = re.compile(r'спешно|бързо|намалена\s+цена|веднага', re.I)
 
 PROPERTY_TYPES = {
@@ -168,14 +169,47 @@ def rand_sleep(a=1.2, b=3.0):
     time.sleep(random.uniform(a, b))
 
 
+def normalize_phone(raw: str) -> str | None:
+    digits = re.sub(r"\D", "", (raw or "").replace("tel:", "").replace("TEL:", ""))
+    if digits.startswith("00"):
+        digits = digits[2:]
+    if digits.startswith("0") and len(digits) == 10:
+        return "+359" + digits[1:]
+    if digits.startswith("359") and len(digits) == 12:
+        return "+" + digits
+    return None
+
+
 def clean_phone(raw: str) -> str:
-    return re.sub(r'[\s\-\(\)]', '', raw).replace("tel:", "")
+    normalized = normalize_phone(raw)
+    if normalized:
+        return normalized
+    return re.sub(r"[\s\-()./]", "", (raw or "")).replace("tel:", "")
+
+
+def extract_phone_data(text: str) -> dict[str, str]:
+    raw_values = []
+    normalized_values = []
+    needs_review = False
+    for match in PHONE_CANDIDATE_RE.finditer(text or ""):
+        raw = match.group(0).strip()
+        if raw and raw not in raw_values:
+            raw_values.append(raw)
+        normalized = normalize_phone(raw)
+        if normalized:
+            if normalized not in normalized_values:
+                normalized_values.append(normalized)
+        else:
+            needs_review = True
+    return {
+        "normalized": " | ".join(normalized_values),
+        "raw": " | ".join(raw_values),
+        "needs_review": "YES" if needs_review else "",
+    }
 
 
 def extract_phones(text: str) -> str:
-    found = PHONE_RE.findall(text or "")
-    cleaned = list(dict.fromkeys(clean_phone(p) for p in found))
-    return " | ".join(cleaned)
+    return extract_phone_data(text)["normalized"]
 
 
 def clean_text(text: str, limit: int | None = None) -> str:
@@ -650,11 +684,11 @@ def save_debug_page(page, name: str):
         pass
 
 
-def reveal_phone(page) -> str:
+def reveal_phone(page) -> dict[str, str]:
     before = page.inner_text("body")
-    phone = extract_phones(before)
-    if phone:
-        return phone
+    phone_data = extract_phone_data(before)
+    if phone_data["normalized"] or phone_data["raw"]:
+        return phone_data
 
     click_first(page, [
         'button:has-text("Виж номера")',
@@ -688,15 +722,33 @@ def reveal_phone(page) -> str:
     ], timeout=2500)
     rand_sleep(1.5, 2.5)
 
-    phone_el = page.query_selector('[data-testid="seller-phone-number"], a[href^="tel:"]')
-    if phone_el:
+    phone_values = []
+    for phone_el in page.query_selector_all(
+        '[data-testid="seller-phone-number"], a[href^="tel:"], [class*="phone"]'
+    ):
         href = phone_el.get_attribute("href") or ""
         text = phone_el.inner_text() or ""
-        phone = extract_phones(f"{href} {text}")
-        if phone:
-            return phone
+        value = extract_phone_data(f"{href} {text}")
+        if value["raw"]:
+            phone_values.append(value)
 
-    return extract_phones(page.inner_text("body"))
+    body_values = extract_phone_data(page.inner_text("body"))
+    raw = []
+    normalized = []
+    needs_review = False
+    for value in [body_values, *phone_values]:
+        for item in value["raw"].split(" | "):
+            if item and item not in raw:
+                raw.append(item)
+        for item in value["normalized"].split(" | "):
+            if item and item not in normalized:
+                normalized.append(item)
+        needs_review = needs_review or value["needs_review"] == "YES"
+    return {
+        "normalized": " | ".join(normalized),
+        "raw": " | ".join(raw),
+        "needs_review": "YES" if needs_review else "",
+    }
 
 
 def is_private(text: str) -> bool:
