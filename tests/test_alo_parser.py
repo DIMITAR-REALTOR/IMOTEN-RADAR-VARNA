@@ -97,6 +97,12 @@ class AloParserTests(unittest.TestCase):
             "агенция",
         )
 
+    def test_explicit_builder_signal_is_classified_as_business(self):
+        self.assertEqual(
+            classify_alo_seller("", "Продажба на апартаменти от строителна фирма"),
+            "агенция",
+        )
+
     def test_explicit_owner_signal_is_classified_as_private(self):
         self.assertEqual(
             classify_alo_seller("", "Директно от собственик. Продава се двустаен апартамент."),
