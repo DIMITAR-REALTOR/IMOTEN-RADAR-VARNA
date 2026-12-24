@@ -138,12 +138,79 @@ def is_new_build(text: str) -> bool:
     return False
 
 
+ALO_COMPANY_RE = re.compile(
+    r'\b(?:еоод|оод|ад|ет|ltd|llc|inc|gmbh)\b|имоти|недвижими|agency|properties|'
+    r'real\s+estate|building|builders?|develop(?:er|ment)|инвест|строител|строй',
+    re.I,
+)
+ALO_PRIVATE_RE = re.compile(
+    r'от\s+собственик|собственик(?:ът)?\s+продава|директно\s+от\s+собственик|'
+    r'частно\s+лице|без\s+посредник',
+    re.I,
+)
+ALO_PUBLISHER_DATE_RE = re.compile(
+    r'^(?:от\s+днес|днес|вчера|преди\s+\d+|\d+\s+'
+    r'(?:минут\w*|час\w*|ден\w*|дни|седмиц\w*|месец\w*))$',
+    re.I,
+)
+
+
 def is_from_investor(text: str, publisher: str = "") -> bool:
     if INVESTOR_RE.search(text or ""):
         return True
-    if publisher and INVESTOR_COMPANY_RE.search(publisher) and AGENCY_WORDS.search(publisher):
+    if publisher and INVESTOR_COMPANY_RE.search(publisher) and (
+        AGENCY_WORDS.search(publisher) or ALO_COMPANY_RE.search(publisher)
+    ):
         return True
     return False
+
+
+def classify_alo_seller(publisher: str, listing_text: str) -> str:
+    """Класифицира само при достатъчен сигнал; иначе връща неизвестен продавач."""
+    publisher = clean_text(publisher)
+    listing_text = clean_text(listing_text)
+    if publisher and (AGENCY_WORDS.search(publisher) or ALO_COMPANY_RE.search(publisher)):
+        return "агенция"
+    if ALO_PRIVATE_RE.search(listing_text):
+        return "частно лице"
+    return "неидентифициран"
+
+
+def extract_alo_publisher(card) -> str:
+    """Извлича името на подателя, като пропуска VIP датата/етикета за актуалност."""
+    publisher_el = card.query_selector(".listvip-publisher, .listtop-publisher")
+    if not publisher_el:
+        return ""
+    for span in publisher_el.query_selector_all("span"):
+        value = clean_text(span.inner_text())
+        classes = (span.get_attribute("class") or "").lower()
+        if not value or "ad-fresh" in classes or ALO_PUBLISHER_DATE_RE.match(value):
+            continue
+        return value
+    for line in publisher_el.inner_text().splitlines():
+        value = clean_text(line)
+        if value and not ALO_PUBLISHER_DATE_RE.match(value):
+            return value
+    return ""
+
+
+def extract_alo_param(card, label: str) -> str:
+    """Чете параметър от новите .ads-params-multi или от стария layout."""
+    for element in card.query_selector_all(".ads-params-multi[title]"):
+        if (element.get_attribute("title") or "").strip().casefold() != label.casefold():
+            continue
+        value_el = element.query_selector(".price_nowrap")
+        value = value_el.inner_text() if value_el else element.inner_text()
+        value = clean_text(value)
+        return re.sub(r"^" + re.escape(label) + r"\s*:?\s*", "", value, flags=re.I)
+    for row in card.query_selector_all(".ads-params-row"):
+        label_el = row.query_selector(".ads-param-title")
+        value_el = row.query_selector(".ads-params-cell")
+        if not label_el or not value_el:
+            continue
+        if label_el.inner_text().strip().casefold().startswith(label.casefold()):
+            return clean_text(value_el.inner_text())
+    return ""
 
 # ── "Боклук" текст, който понякога се прихваща заедно с описанието ──
 # (навигация/категории на сайта — напр. "Бизнеси, Стаи, Услуги"), когато
@@ -1237,7 +1304,7 @@ def scrape_alo(context, report=None) -> list[dict]:
                         record_timeout(report, "alo.bg", pass_name, "timeout при зареждане на страница")
                     break
 
-                cards = page.query_selector_all(".listtop-item")
+                cards = page.query_selector_all(".listvip-item, .listtop-item")
                 if report is not None:
                     record_page(report, "alo.bg", pass_name, current_page,
                                 MAX_ALO_PAGES, bool(cards))
@@ -1260,49 +1327,36 @@ def scrape_alo(context, report=None) -> list[dict]:
                         if not link.startswith("http"):
                             link = "https://www.alo.bg" + link
 
-                        title_el = card.query_selector(".listtop-item-title")
+                        title_el = card.query_selector(".listvip-item-title, .listtop-item-title")
                         title = title_el.inner_text().strip() if title_el else ""
 
-                        pub_el = card.query_selector(".listtop-publisher span")
-                        publisher = pub_el.inner_text().strip() if pub_el else ""
+                        publisher = extract_alo_publisher(card)
 
-                        # ALO резултатите се ограничават от самия сайт чрез
-                        # user_type=user (частни обяви). ALO не предоставя отделни
-                        # категории за инвеститори/строители; не извеждаме такива
-                        # типове от името на подателя.
-                        seller_label = "частно лице"
-
-                        loc_el = card.query_selector(".listtop-item-address")
+                        loc_el = card.query_selector(".listvip-item-address, .listtop-item-address")
                         loc = loc_el.inner_text().strip() if loc_el else "Варна"
 
-                        price_raw = ""
-                        ppm_raw = ""
-                        type_raw = ""
-                        sqm_raw = ""
-                        for row_el in card.query_selector_all(".ads-params-row"):
-                            label_el = row_el.query_selector(".ads-param-title")
-                            val_el = row_el.query_selector(".ads-params-cell")
-                            if not label_el or not val_el:
-                                continue
-                            label = label_el.inner_text().strip()
-                            val = val_el.inner_text().strip()
-                            if label.startswith("Цена"):
-                                price_raw = val
-                            elif label.startswith("за кв.м"):
-                                ppm_raw = val
-                            elif label.startswith("Вид на имота"):
-                                type_raw = val
-                            elif label.startswith("Квадратура"):
-                                sqm_raw = val
+                        price_raw = extract_alo_param(card, "Цена")
+                        ppm_raw = extract_alo_param(card, "за кв.м")
+                        type_raw = extract_alo_param(card, "Вид на имота")
+                        sqm_raw = extract_alo_param(card, "Квадратура")
 
                         eur = to_eur(price_raw)
+                        if price_raw and eur is None:
+                            if not re.search(r"по\s+договаряне|при\s+запитване|не\s+е\s+посочена", price_raw, re.I):
+                                if report is not None:
+                                    record_parse_error(report, "alo.bg", pass_name)
+                        elif not price_raw and report is not None:
+                            site_report = report["sites"]["alo.bg"]
+                            site_report["missing_price"] = site_report.get("missing_price", 0) + 1
+
                         sqm = extract_sqm(sqm_raw) or extract_sqm(title)
                         ppm_match = re.search(r'([\d.,]+)\s*€/кв\.?м', ppm_raw, re.I)
                         ppm = float(ppm_match.group(1).replace(",", ".")) if ppm_match else None
 
-                        desc_el = card.query_selector(".listtop-desc")
+                        desc_el = card.query_selector(".listvip-desc, .listtop-desc")
                         desc_full = clean_text(strip_nav_junk(f"{title} | {desc_el.inner_text() if desc_el else ''}"), 600)
-                        img_el = card.query_selector("img.listtop-image-img")
+                        seller_label = classify_alo_seller(publisher, desc_full)
+                        img_el = card.query_selector("img.listvip-image-img, img.listtop-image-img")
                         img = img_el.get_attribute("src") if img_el else ""
                         if img and not img.startswith("http"):
                             img = "https://www.alo.bg/" + img.lstrip("/")
@@ -1343,7 +1397,7 @@ def scrape_alo(context, report=None) -> list[dict]:
                             "Тип_сделка": deal_label,
                             "Ново_строителство": "YES" if is_new_build(desc_full) else "",
                             # ALO няма надежден сайтов признак за инвеститор/строител.
-                            "От_инвеститор": "",
+                            "От_инвеститор": "YES" if is_from_investor(desc_full, publisher) else "",
                         }
                         rows.append(row)
                         checkpoint_listing("alo.bg", pass_name, row)
