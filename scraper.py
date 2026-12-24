@@ -687,7 +687,7 @@ def save_debug_page(page, name: str):
 def reveal_phone(page) -> dict[str, str]:
     before = page.inner_text("body")
     phone_data = extract_phone_data(before)
-    if phone_data["normalized"] or phone_data["raw"]:
+    if phone_data["normalized"]:
         return phone_data
 
     click_first(page, [
