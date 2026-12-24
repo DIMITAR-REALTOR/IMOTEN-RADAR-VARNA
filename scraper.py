@@ -1121,6 +1121,8 @@ def scrape_olx(context, report=None) -> list[dict]:
                             eur = to_eur(price_raw)
 
                             phone = ""
+                            phone_original = ""
+                            phone_needs_review = ""
                             sqm = None
                             desc_full = title
                             try:
@@ -1150,7 +1152,10 @@ def scrape_olx(context, report=None) -> list[dict]:
 
                                 # Телефон — само ако сме влезли в акаунт
                                 if olx_logged_in:
-                                    phone = reveal_phone(detail)
+                                    phone_data = reveal_phone(detail)
+                                    phone = phone_data["normalized"]
+                                    phone_original = phone_data["raw"]
+                                    phone_needs_review = phone_data["needs_review"]
 
                                 detail.close()
                             except Exception:
@@ -1171,6 +1176,8 @@ def scrape_olx(context, report=None) -> list[dict]:
                                 "ID_обява":   extract_id_from_url(link, "olx"),
                                 "Спешност":   is_urgent(desc_full),
                                 "Телефон":    phone,
+            "Телефон_оригинал": phone_original,
+            "Телефон_за_проверка": phone_needs_review,
                                 "Тип_имот":   detect_type(desc_full),
                                 "Тип_продавач": seller_label,
                                 "Тип_сделка": deal_label,
@@ -1361,6 +1368,8 @@ def scrape_alo(context, report=None) -> list[dict]:
 
                         # Отваряме детайл страница за телефон (и площ ако липсва)
                         phone = ""
+                        phone_original = ""
+                        phone_needs_review = ""
                         try:
                             detail = context.new_page()
                             detail.goto(link, wait_until="domcontentloaded", timeout=20000)
@@ -1370,7 +1379,10 @@ def scrape_alo(context, report=None) -> list[dict]:
                             if not sqm:
                                 sqm = extract_sqm(detail_text)
 
-                            phone = reveal_phone(detail)
+                            phone_data = reveal_phone(detail)
+                            phone = phone_data["normalized"]
+                            phone_original = phone_data["raw"]
+                            phone_needs_review = phone_data["needs_review"]
                             detail.close()
                         except Exception:
                             pass
@@ -1390,6 +1402,8 @@ def scrape_alo(context, report=None) -> list[dict]:
                             "ID_обява":   extract_id_from_url(link, "alo"),
                             "Спешност":   is_urgent(desc_full),
                             "Телефон":    phone,
+            "Телефон_оригинал": phone_original,
+            "Телефон_за_проверка": phone_needs_review,
                             "Тип_имот":   detect_type(f"{type_raw} {desc_full}"),
                             "Тип_продавач": seller_label,
                             "Тип_сделка": deal_label,
@@ -1534,12 +1548,15 @@ def _scrape_imot_pages(page, context, base_url: str, deal_label: str, pass_label
                 info_el = card.query_selector(".info")
                 info_text = info_el.inner_text().strip() if info_el else ""
 
-                phone = extract_phones(info_text)
+                phone_data = extract_phone_data(info_text)
+                phone = phone_data["normalized"]
+                phone_original = phone_data["raw"]
+                phone_needs_review = phone_data["needs_review"]
                 sqm = extract_sqm(f"{type_title} {info_text}")
                 ppm = round(eur / sqm, 2) if eur and sqm else None
 
                 # Описание без номера накрая (телефонът вече е отделна колона)
-                desc_clean = PHONE_RE.sub("", info_text)
+                desc_clean = PHONE_CANDIDATE_RE.sub("", info_text)
                 desc_clean = re.sub(r',?\s*тел\.:\s*$', "", desc_clean).strip(" ,")
                 full_desc = clean_text(strip_nav_junk(f"{type_title}, {loc} | {desc_clean}"), 800)
 
@@ -1612,6 +1629,8 @@ def _scrape_imot_pages(page, context, base_url: str, deal_label: str, pass_label
                     "ID_обява":   extract_id_from_url(link, "imot"),
                     "Спешност":   is_urgent(full_desc),
                     "Телефон":    phone,
+            "Телефон_оригинал": phone_original,
+            "Телефон_за_проверка": phone_needs_review,
                     "Тип_имот":   prop_type,
                     "Тип_продавач": seller_label,
                     "Тип_сделка": deal_label,
@@ -1899,7 +1918,8 @@ def main():
     # ── Обединяване и почистване ──
     COLS = ["Цена","Площ_квм","Цена_на_квм","Локация","Описание",
             "Линк","Снимка_URL","Дата_обява","Източник","ID_обява",
-            "Спешност","Телефон","Тип_имот","Тип_продавач",
+            "Спешност","Телефон","Телефон_оригинал","Телефон_за_проверка",
+            "Тип_имот","Тип_продавач",
             "Тип_сделка","Ново_строителство","От_инвеститор"]
 
     df = pd.DataFrame(all_rows, columns=COLS)
