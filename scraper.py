@@ -122,7 +122,7 @@ INVESTOR_RE = re.compile(
 # Име на фирма-подател, съдържащо "инвест"/"строй"/"строител"/"билдинг" И
 # разпознато вече като фирма (AGENCY_WORDS) — типично за строителни фирми,
 # продаващи директно (напр. "ХОУМ ВАРНА ЕООД", "СТИНЕКС ИНВЕСТ ЕООД").
-INVESTOR_COMPANY_RE = re.compile(r'инвест|строй|строител|билдинг|девелъп', re.I)
+INVESTOR_COMPANY_RE = re.compile(r'инвест|строй|строител|билдинг|девелъп|building|build|develop', re.I)
 
 
 def is_new_build(text: str) -> bool:
@@ -169,7 +169,10 @@ def classify_alo_seller(publisher: str, listing_text: str) -> str:
     """Класифицира само при достатъчен сигнал; иначе връща неизвестен продавач."""
     publisher = clean_text(publisher)
     listing_text = clean_text(listing_text)
-    if publisher and (AGENCY_WORDS.search(publisher) or ALO_COMPANY_RE.search(publisher)):
+    if (
+        (publisher and (AGENCY_WORDS.search(publisher) or ALO_COMPANY_RE.search(publisher)))
+        or INVESTOR_RE.search(listing_text)
+    ):
         return "агенция"
     if ALO_PRIVATE_RE.search(listing_text):
         return "частно лице"
@@ -1396,7 +1399,7 @@ def scrape_alo(context, report=None) -> list[dict]:
                             "Тип_продавач": seller_label,
                             "Тип_сделка": deal_label,
                             "Ново_строителство": "YES" if is_new_build(desc_full) else "",
-                            # ALO няма надежден сайтов признак за инвеститор/строител.
+                            # Евристичен сигнал от текста/подателя; не е сайтов филтър.
                             "От_инвеститор": "YES" if is_from_investor(desc_full, publisher) else "",
                         }
                         rows.append(row)
