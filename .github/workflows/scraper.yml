@@ -62,6 +62,7 @@ jobs:
           MAX_OLX_PRIVATE_PAGES: 0
           MAX_OLX_PRIVATE_RENT_PAGES: 0
           MAX_OLX_AGENCY_PAGES: 0
+          RADAR_DATA_KEY: ${{ secrets.RADAR_DATA_KEY }}
           SCRAPE_ALO: '1'
           SCRAPE_IMOT: '1'
           SCRAPE_OLX: '0'
@@ -124,7 +125,6 @@ jobs:
             data/staging/non_olx.sealed
             data/staging/non_olx_report.json
           if-no-files-found: ignore
-          retention-days: 1
 
       - name: Upload non-OLX diagnostics
         if: always()
@@ -134,7 +134,6 @@ jobs:
           path: |
             data/staging/non_olx_report.json
           if-no-files-found: ignore
-          retention-days: 14
 
       - name: Upload non-OLX listing checkpoints
         if: always()
@@ -187,6 +186,7 @@ jobs:
           MAX_OLX_PRIVATE_PAGES: 10
           MAX_OLX_PRIVATE_RENT_PAGES: 15
           MAX_OLX_AGENCY_PAGES: 25
+          RADAR_DATA_KEY: ${{ secrets.RADAR_DATA_KEY }}
           SCRAPE_ALO: '0'
           SCRAPE_IMOT: '0'
           SCRAPE_OLX: '1'
@@ -248,7 +248,6 @@ jobs:
             data/staging/olx.sealed
             data/staging/olx_report.json
           if-no-files-found: ignore
-          retention-days: 1
 
       - name: Upload OLX diagnostics
         if: always()
@@ -258,7 +257,6 @@ jobs:
           path: |
             data/staging/olx_report.json
           if-no-files-found: ignore
-          retention-days: 14
 
       - name: Upload OLX listing checkpoints
         if: always()
@@ -419,7 +417,6 @@ jobs:
           name: scraper-diagnostics-final
           path: data/scrape_report.json
           if-no-files-found: ignore
-          retention-days: 14
 
       - name: Save CSV to repo
         env:

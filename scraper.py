@@ -17,6 +17,7 @@ from urllib.parse import urlencode
 from concurrent.futures import ThreadPoolExecutor
 from datetime import date
 from playwright.sync_api import sync_playwright, TimeoutError as PwTimeout
+from phone_blocklist import scrub_row
 from scraper_safety import (
     FINAL_COLUMNS,
     apply_manual_corrections,
@@ -1726,6 +1727,7 @@ PHOTO_MAX_BYTES = 700_000  # предпазна мярка срещу подоз
 
 def checkpoint_listing(site: str, pass_name: str, row: dict) -> None:
     """Durably append each parsed listing so an interrupted pass keeps its data."""
+    scrub_row(row)  # in place: the same dict goes into the CSV
     site_dir = os.path.join(CHECKPOINT_DIR, site.replace(".", "_"))
     os.makedirs(site_dir, exist_ok=True)
     pass_slug = re.sub(r"[^A-Za-z0-9_-]+", "_", pass_name).strip("_")[:48] or "pass"
