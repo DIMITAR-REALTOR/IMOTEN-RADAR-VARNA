@@ -1,6 +1,9 @@
 name: ALO parser unit tests
 
 on:
+  push:
+    branches:
+      - "fix/alo-new-listing-layout"
   pull_request:
     branches:
       - main
