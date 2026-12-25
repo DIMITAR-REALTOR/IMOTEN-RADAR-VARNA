@@ -32,3 +32,16 @@
 - Причини: no evidence 692, insufficient evidence 92, contradictory 4.
 - Ограничения: без commit/push, без scraping/import, без промени в live данни.
 - Следваща стъпка: очаква се отделно одобрение за реално прилагане.
+
+## 2026-12-25 — ALO new listing layout: validation and safe test-run preparation
+
+- Доклад: `docs/agents/reports/20261225-alo-layout-validation-test-run-preparation.md`.
+- PR: #9, branch `fix/alo-new-listing-layout`, reviewed head `8ea2cfe9522bb267ea0c05b1759289098d7b433e`.
+- Проверени са PR diff, ALO parser, ALO unit tests, scraper safety/report logic и съществуващият scraper workflow.
+- Установено: тестовият файл съдържа 10 метода (не 9); тестовете са с fake DOM; няма запазен реален ALO HTML fixture в branch.
+- AGENTS.md не е намерен в нито един път в recursive tree на branch или main.
+- Неизпълнени: реално изпълнение на unit тестовете, проверка с реален HTML, проверка на report counters и реален ALO тестов обход.
+- Причина: наличният GitHub интерфейс позволява четене/запис на файлове, но не предоставя shell/test execution или workflow dispatch.
+- Безопасност: съществуващият scraper workflow не е стартиран, защото продължава към merge/publish, запис на данни и REMI sync.
+- Промени: добавен е само този доклад и записът в Activity Log; няма промени по scraper кода, workflow-ите, CSV/историята, production или REMI; няма merge.
+- Следваща стъпка: възстановяване/посочване на AGENTS.md и добавяне на отделен test-only workflow към същия PR branch, без publication и sync.
