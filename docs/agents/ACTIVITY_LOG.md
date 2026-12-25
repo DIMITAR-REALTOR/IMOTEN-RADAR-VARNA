@@ -57,3 +57,13 @@
 - Проверки 2–5 остават непотвърдени поради липса на реален ALO HTML/traceable real card examples и липса на безопасен card-only режим: текущият `scrape_alo()` отваря detail page за всяка обява и извлича телефон.
 - Не са променяни `scraper.py`, `scraper_safety.py`, scraper функции, listing data/CSV/history/checkpoints, REMI код/данни или daily workflow.
 - PR #9 остава Draft и не е merge-нат. Статус: `PARTIAL — NOT READY FOR MERGE`.
+
+## 2026-12-25 — ALO parser isolated CI execution status
+
+- Доклад: `docs/agents/reports/20261225-alo-validation-execution-status.md`.
+- Потвърдено: GitHub Actions run 51790481626 изпълни ALO parser unit tests успешно; тестовият файл съдържа 10 метода.
+- Потвърдено: run 51790786418 изпълни unit-test job успешно; зависимият live card-only validation job беше `queued` при последната проверка.
+- Workflow `.github/workflows/alo-parser-tests.yml` е разширен с безопасна проверка на една реална ALO резултатна страница, без detail pages и без phone reveal.
+- Непотвърдени: реалният HTML/selector резултат, seller classification върху реални карти, price/area/type върху реални карти и production missing-price/parse-error отчетът.
+- Без промени по scraper production функции, scraper data, REMI код/данни или daily workflow. PR #9 остава Draft, без merge.
+- Статус: `PARTIAL — NOT READY FOR MERGE`.
