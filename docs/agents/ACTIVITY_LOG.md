@@ -156,3 +156,9 @@
 - Начален scraper HEAD: `cd098e0964d8b2a6c470bbd92431b92130a549c1`; branch остава `fix/alo-new-listing-layout`. HEAD преди Activity Log update: `84ecac33de4d4750b3cf09591fcf2723f6ec361e`.
 - PR #9 остава open/Draft/not merged. Не е създаван branch.
 - Статус: `COMPLETED` за read-only одита; всички корекции остават извън обхвата и не са внедрени.
+
+
+## 2026-12-25 — Добавен CONTEXT.md
+
+- Отчет: `docs/agents/reports/20261225-211547-context-md.md`.
+- Само документация; код, данни и workflow-и не са променяни. Тестове: NOT RUN.
