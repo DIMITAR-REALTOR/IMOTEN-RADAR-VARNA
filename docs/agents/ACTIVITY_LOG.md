@@ -99,3 +99,12 @@
 - Production missing-price/parse-error counters са проверени само статично; не е изпълнен end-to-end сценарий през `scrape_alo()`.
 - Няма промени по production scraper функции/селектори, scraper data/CSV/history/checkpoints, REMI, Supabase, daily workflow или dashboard. Няма нов branch, няма merge.
 - PR #9 остава Draft. Статус: `PARTIAL — NOT READY FOR MERGE`; откритите price/area/category gaps изискват отделно разрешение за production промени.
+
+
+## 2026-12-25 — ALO validation final run confirmation
+
+- Потвърден е финалният workflow run 51802978126 на head `ce4d7078078852f887ec78137ae9039ad531adef`: unit tests SUCCESS и live card-only validation SUCCESS.
+- Резултатът е 17 категории (9 продажби + 8 наеми), 435 карти, 0 navigation errors, 0 празни категории; 0 detail pages и 0 phone reveal.
+- Артефакт: https://github.com/DIMITAR-REALTOR/IMOTEN-RADAR-VARNA/actions/runs/51802978126/artifacts/17855072421.
+- Финалният отчет е обновен с този run и съдържа aggregate и per-category резултатите, както и откритите production несъответствия.
+- PR #9 остава Draft, не е merge-нат. Статусът остава `PARTIAL — NOT READY FOR MERGE` поради price/area label mismatch-и, две липсващи sale категории в production passes, непотвърдена seller ground truth и неизпълнен production report counter test.
