@@ -3,7 +3,7 @@
 - Task ID: ALO-17CAT-20261225
 - Agent identity: ChatGPT / GitHub connector (declared execution identity; not independently authenticated)
 - Started at: 2026-12-25T14:38:00Z
-- Status: IN PROGRESS (live 17-category validation still running)
+- Status: PARTIAL — live 17-category card validation completed; merge readiness not established
 - Repository: DIMITAR-REALTOR/IMOTEN-RADAR-VARNA
 - Branch: fix/alo-new-listing-layout
 - Initial branch HEAD: 84d8390ada01d9b193e0e11bf978973dbd10b29c
@@ -72,10 +72,60 @@ For each category, report cards seen, card links/titles, publisher presence, pri
 
 The available GitHub connector can read/write repository files and inspect GitHub Actions, but cannot run local shell commands or dispatch/cancel workflows directly. Workflow runs are triggered by commits to this approved branch. Live website access is subject to ALO availability and anti-automation responses.
 
+
+
+## Completed live results — run 51802876867
+
+Run URL: https://github.com/DIMITAR-REALTOR/IMOTEN-RADAR-VARNA/actions/runs/51802876867
+Artifact: https://github.com/DIMITAR-REALTOR/IMOTEN-RADAR-VARNA/actions/runs/51802876867/artifacts/17854603415
+
+- Unit test job: SUCCESS; 10 test methods.
+- Live card-only job: SUCCESS.
+- All 17 URLs returned HTTP 200; 0 navigation errors; 0 categories with zero cards.
+- 435 cards; 435 card links; 435 titles; 406 publisher values.
+- 217 values were extracted by the production Цена lookup and all 217 converted to EUR; 218 cards had no value under that expected label; 0 extracted values were unparseable.
+- Area extraction using the production Квадратура lookup with title fallback found 294/435 values.
+- Type detection returned a value for 435/435 cards. This measures detection coverage, not semantic correctness.
+- Classifier output: 168 agency, 245 unidentified, 22 private-person. These are algorithm outputs, not ground-truth verified labels.
+- Detail pages opened: 0. Phone reveal attempts: 0.
+
+### Per-category evidence
+
+| Deal | Category | Cards | Price label found by parser | Area found | Type detected | Seller output (agency / unidentified / private) |
+|---|---|---:|---:|---:|---:|---|
+| Sale | Apartments/rooms | 30 | 24 | 25 | 30 | 12 / 18 / 0 |
+| Sale | Houses/villas | 30 | 29 | 3 | 30 | 8 / 18 / 4 |
+| Sale | Shops/offices | 30 | 29 | 30 | 30 | 16 / 13 / 1 |
+| Sale | Building plots | 30 | 29 | 30 | 30 | 8 / 19 / 3 |
+| Sale | Agricultural land | 15 | 0 | 1 | 15 | 5 / 7 / 3 |
+| Sale | Industrial/warehouses | 30 | 29 | 30 | 30 | 19 / 11 / 0 |
+| Sale | Garages/parking | 30 | 29 | 30 | 30 | 9 / 19 / 2 |
+| Sale | Hotels/motels | 18 | 18 | 6 | 18 | 18 / 0 / 0 |
+| Sale | Restaurants | 30 | 30 | 30 | 30 | 18 / 11 / 1 |
+| Rent | Apartments | 30 | 0 | 4 | 30 | 1 / 28 / 1 |
+| Rent | Houses/villas | 30 | 0 | 2 | 30 | 7 / 23 / 0 |
+| Rent | Shops/offices | 30 | 0 | 30 | 30 | 10 / 18 / 2 |
+| Rent | Restaurants | 26 | 0 | 26 | 26 | 15 / 10 / 1 |
+| Rent | Garages/parking | 30 | 0 | 1 | 30 | 4 / 24 / 2 |
+| Rent | Industrial/warehouses | 30 | 0 | 30 | 30 | 8 / 20 / 2 |
+| Rent | Hotels/rest stations | 2 | 0 | 2 | 2 | 1 / 1 / 0 |
+| Rent | Plots/terrain | 14 | 0 | 14 | 14 | 9 / 5 / 0 |
+
+### Findings requiring production correction (not applied)
+
+1. **Rental price field mismatch:** rental cards expose the label Месечен наем (and rental plots expose Наем/Аренда), while production lookup asks only for Цена. The live test therefore returned 0/192 rental prices under the production lookup, even though rental-specific price labels were present on many cards. This is a parser extraction gap, not proof that all those ads have no price.
+2. **Agricultural-land sale price mismatch:** cards expose Цена на имота (14/15) rather than Цена; production lookup returned 0/15 values.
+3. **Area label mismatch:** houses and hotels frequently expose РЗП, agricultural land exposes Площ (кв.м), while production lookup asks only for Квадратура then falls back to title. This resulted in low area coverage for sale houses (3/30), sale hotels (6/18), agricultural land (1/15), rental houses (2/30), and rental garages (1/30). The workflow records parameter labels to support this diagnosis.
+4. **Production category coverage:** ALO_DEAL_PASSES still omits sale hotels/motels and sale restaurants, although the 17-page validation confirms both URLs are accessible and contain cards.
+5. **Seller classification:** 245/435 remain unidentified. No ground-truth sample set was supplied; the counts cannot be treated as proof of classifier correctness.
+6. **Production report counters:** static code inspection only. No end-to-end invocation of scrape_alo with missing-price/invalid-price scenarios was run. Live card counts are not the same as production report counters.
+
+The above production gaps were not modified because the authorized scope excluded scraper.py, scraper_safety.py and production functions. Separate explicit authorization is required before changing them.
+
 ## Initial status
 
 - Unit tests: PASS in run 51802978126 on head ce4d7078078852f887ec78137ae9039ad531adef (10 test methods in tests/test_alo_parser.py).
-- Live checks across all 17 categories: IN PROGRESS. Current run 51802978126; live job 160150521097. A second run on the same corrected 17-category script (51802876867, live job 160150275501) was also observed in progress. No final category counts are available yet.
+- Live checks across all 17 categories: PASS for page access/card selector execution in run 51802876867 (head cb228af077c5a3795a790bdaeae3e4c74e616a62); unit job and live job both completed successfully. 17/17 HTTP 200; 0 page errors; 0 categories with zero cards; 435 cards total; 435 links; 435 titles; 406 publisher values; no detail pages opened and no phone reveal attempted. Artifact: https://github.com/DIMITAR-REALTOR/IMOTEN-RADAR-VARNA/actions/runs/51802876867/artifacts/17854603415.
 - Production missing-price/parse-error report end-to-end: NOT RUN. Static inspection confirms scrape_alo increments sites.alo.bg.missing_price when Цена is absent and calls record_parse_error for an unparseable present price; record_parse_error increments site/pass parse_errors. A full production report runtime scenario has not been executed.
-- Seller classification ground-truth verification: PARTIAL/NOT VERIFIED. Aggregate classifier counts will be collected by the live run, but no user-supplied known-owner/agency/investor examples were provided to establish false-positive/false-negative correctness.
-- Final status: IN PROGRESS — NOT READY FOR MERGE. The live 17-category run is still in progress, production ALO passes omit two sale categories, and seller ground-truth plus production report counter tests remain incomplete.
+- Seller classification ground-truth verification: NOT VERIFIED. Aggregate classifier output across 435 cards: 168 agency, 245 unidentified, 22 private-person. No user-supplied known-owner/agency/investor examples were provided to establish false-positive/false-negative correctness.
+- Final status: PARTIAL — NOT READY FOR MERGE. The 17-page card-only check passed, but live extraction exposed price/area label mismatches; production ALO passes omit two sale categories; seller ground-truth and production report counter tests remain incomplete.
