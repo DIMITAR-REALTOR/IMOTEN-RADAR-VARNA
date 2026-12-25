@@ -83,3 +83,19 @@
 - Seller ground-truth не е потвърден: няма предоставени реални примери с известен тип продавач; aggregate класификациите сами по себе си не доказват точност.
 - Без промени по scraper production функции, CSV/history/checkpoints, REMI, Supabase, daily scraper workflow или dashboard. PR #9 остава Draft и не е merge-нат.
 - Статус: `PARTIAL — NOT READY FOR MERGE`.
+
+
+## 2026-12-25 — ALO 17-category live validation results and blockers
+
+- Доклад с пълните резултати и разбивка по категории: `docs/agents/reports/20261225-143800-alo-17-category-live-validation.md`.
+- GitHub Actions run 51802876867: unit tests SUCCESS (10 метода); live card-only validation SUCCESS.
+- Проверени са 17/17 предоставени URL адреса: 9 продажби и 8 наеми. Всички са HTTP 200; 0 page errors; 0 празни категории; 435 карти; 435 линка; 435 заглавия; 406 publisher стойности. Не са отваряни detail pages и не е правен phone reveal.
+- Извличане по текущия production label договор: 217/435 цени са намерени под label `Цена` и всички 217 са нормализирани в EUR; 218 карти не връщат стойност под този label; 0 намерени стойности са невалидни. Внимание: това не значи 218 реално безценови обяви — ALO показва други етикети за наеми и земеделска земя.
+- Установени label mismatch-и: наемите показват `Месечен наем` (парцелите под наем — `Наем/Аренда`), а земеделските земи за продажба — `Цена на имота`. Production parser търси само `Цена`.
+- Площ: 294/435 с текущата production логика `Квадратура` + fallback от заглавие. В къщи/хотели се среща `РЗП`, при земеделски земи — `Площ (кв.м)`; тези полета не се прихващат от текущия production lookup.
+- Тип: detect_type връща стойност за 435/435 карти; това е покритие на детекцията, не ground-truth семантична проверка.
+- Seller classifier: 168 agency, 245 unidentified, 22 private-person output. Няма известни ground-truth примери, затова точността не е потвърдена.
+- Допълнително потвърдено от scraper.py: production `ALO_DEAL_PASSES` съдържа 7 sale + 8 rent категории; липсват sale hotels/motels и sale restaurants.
+- Production missing-price/parse-error counters са проверени само статично; не е изпълнен end-to-end сценарий през `scrape_alo()`.
+- Няма промени по production scraper функции/селектори, scraper data/CSV/history/checkpoints, REMI, Supabase, daily workflow или dashboard. Няма нов branch, няма merge.
+- PR #9 остава Draft. Статус: `PARTIAL — NOT READY FOR MERGE`; откритите price/area/category gaps изискват отделно разрешение за production промени.
