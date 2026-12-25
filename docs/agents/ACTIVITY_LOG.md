@@ -108,3 +108,18 @@
 - Артефакт: https://github.com/DIMITAR-REALTOR/IMOTEN-RADAR-VARNA/actions/runs/51802978126/artifacts/17855072421.
 - Финалният отчет е обновен с този run и съдържа aggregate и per-category резултатите, както и откритите production несъответствия.
 - PR #9 остава Draft, не е merge-нат. Статусът остава `PARTIAL — NOT READY FOR MERGE` поради price/area label mismatch-и, две липсващи sale категории в production passes, непотвърдена seller ground truth и неизпълнен production report counter test.
+
+
+## 2026-12-25 — Общ одит на нормализацията за OLX.bg, ALO.bg и imot.bg
+
+- Доклад: `docs/agents/reports/20261225-190023-shared-normalization-audit-all-sources.md`.
+- Проверени са общите helper функции в `scraper.py`, извличането за трите сайта, крайният CSV договор, staging merge, dashboard history processing и REMI mapping.
+- Потвърдено: `to_eur()`, `extract_sqm()`, `detect_type()` и `normalize_location()` са общи функции, но липсва пълен общ речник за ценови и площни термини.
+- Площта се свежда до едно поле `Площ_квм`; не се различават чиста площ/ЧЗП, жилищна площ, обща площ, ЗП, РЗП и площ на земята. Не се пазят оригиналният етикет и произходът на стойността.
+- Цената се свежда до EUR число или празна стойност; няма отделен ценови статус за „по договаряне“, „по запитване“, липсваща цена или неразпознат етикет. ALO извличането очаква етикет `Цена`, докато предходната live проверка установи и други етикети за наем и земеделска земя.
+- Установена е и case mismatch възможност в `PROPERTY_TYPES`: `detect_type()` използва lowercase текст, но речниковите ключове `УПИ` и `ПИ` са с главни букви.
+- Downstream зависимости: `FINAL_COLUMNS`, `merge_scrape_partitions.py`, `build_radar.py` и `sync_to_remi.py` използват едно поле за площ и едно за цена. Следователно бъдещата промяна е обща schema промяна, не само ALO parser корекция.
+- Сравнени са общите нормализиращи секции между `main` и `fix/alo-new-listing-layout`; те са идентични. PR #9 остава open/Draft и не е merge-нат.
+- Не са променяни scraper код, тестове, workflow-и, CSV/history/checkpoints, dashboard, REMI или база данни. Не са стартирани live тестове за OLX/imot.bg или production scraper workflow.
+- Статус: `PARTIAL` — статичният одит е завършен; live проверката на етикетите в OLX и imot.bg остава NOT RUN.
+- Следваща стъпка: отделно одобрение за утвърждаване на общия речник и canonical schema преди каквито и да е parser/schema промени.
