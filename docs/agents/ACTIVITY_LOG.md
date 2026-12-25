@@ -123,3 +123,18 @@
 - Не са променяни scraper код, тестове, workflow-и, CSV/history/checkpoints, dashboard, REMI или база данни. Не са стартирани live тестове за OLX/imot.bg или production scraper workflow.
 - Статус: `PARTIAL` — статичният одит е завършен; live проверката на етикетите в OLX и imot.bg остава NOT RUN.
 - Следваща стъпка: отделно одобрение за утвърждаване на общия речник и canonical schema преди каквито и да е parser/schema промени.
+
+
+## 2026-12-25 — Етап 2: общ речник и canonical schema за OLX.bg, ALO.bg и imot.bg
+
+- Спецификация: `docs/agents/CANONICAL_NORMALIZATION_SCHEMA.md` (v1.0-draft).
+- Индивидуален отчет: `docs/agents/reports/20261225-191615-canonical-normalization-dictionary-schema.md`.
+- Дефиниран е общ слой след source-specific extraction, със запазване на оригиналните стойности, етикети, произход и статус.
+- Цена: отделни статуси `available`, `negotiable`, `on_request`, `missing`, `non_eur_only`, `unrecognized_label`, `parse_error`; EUR-only numeric comparison и отделна периодичност за наем.
+- Площ: отделни canonical типове за обща площ, ЧЗП/чиста застроена площ, чиста жилищна площ, жилищна площ, ЗП, РЗП, земя и неуточнена площ; една обява може да пази няколко area observations.
+- Добавени са правила за тип/подтип, локация, телефон, продавач, спешност, provenance и сравнимост при scoring.
+- Alias-ите са маркирани provisional до проверка с реални HTML примери от OLX, ALO и imot.bg. Документът изрично оставя за потвърждение BGN-only обработката, двусмисленото „чиста площ“, неуточнените „площ/квадратура“ и multiple-area observations.
+- Проверен е публикуваният документ през GitHub; кодови тестове, live HTML проверки и production workflow: NOT RUN.
+- Не са променяни scraper/parser код, CSV договор, тестове, workflow-и, dashboard, history/checkpoints, REMI или база данни. Не е създаван branch и не е извършван merge.
+- PR #9 остава open/Draft, not merged.
+- Статус: `COMPLETED` за създаването на спецификацията; не означава внедрена или live-валидирана нормализация.
