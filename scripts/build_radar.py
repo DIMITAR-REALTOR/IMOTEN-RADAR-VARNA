@@ -8,7 +8,7 @@ history-файловете в data/history/. Пуска се след всяко
 (Източник) и за всяка пази: първо и последно видяна дата, брой пъти
 видяна, дали е активна в последния обход, и дали цената е падала.
 Резултатът се вкарва в scripts/radar_shell.html (готовата страница с
-PIN-защита) на мястото на __RAW_DATA_JSON__ / __META_DATA_JSON__.
+криптиране с парола RADAR_PASSWORD) на мястото на __RAW_DATA_JSON__ / __META_DATA_JSON__.
 
 Ако страницата стане по-голяма от ~15 MB, описанията на обявите се
 съкращават допълнително и/или най-старите еднократно видени
@@ -24,6 +24,7 @@ from datetime import date
 import sys
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+from radar_crypto import lock_page, secret
 from scraper_safety import atomic_write_text
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -270,7 +271,7 @@ def main():
         .replace("__META_DATA_JSON__", meta_json, 1)
     )
     os.makedirs(os.path.dirname(OUT_PATH), exist_ok=True)
-    atomic_write_text(OUT_PATH, html)
+    atomic_write_text(OUT_PATH, lock_page(html, secret("RADAR_PASSWORD")))
     size_mb = os.path.getsize(OUT_PATH) / 1e6
     print(
         f"Радар генериран: {OUT_PATH} ({size_mb:.1f} MB, {kept}/{total} обяви, "

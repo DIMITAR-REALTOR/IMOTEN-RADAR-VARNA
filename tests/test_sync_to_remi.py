@@ -82,7 +82,9 @@ class SyncToRemiPayloadTests(unittest.TestCase):
         self.assertFalse(is_existing_url_duplicate(row))
         self.assertFalse(is_existing_url_duplicate({"reason": "invalid payload"}))
 
-    def test_known_existing_url_conflict_allows_sync_to_finish(self):
+    @patch("scripts.sync_to_remi.current_complete_sources",
+           return_value=({"olx_bg", "imot_bg", "alo_bg"}, True))
+    def test_known_existing_url_conflict_allows_sync_to_finish(self, _fresh):
         with tempfile.TemporaryDirectory() as folder:
             path = os.path.join(folder, "listings.csv")
             with open(path, "w", encoding="utf-8", newline="") as handle:
@@ -126,7 +128,9 @@ class SyncToRemiPayloadTests(unittest.TestCase):
                 self.assertEqual(main(), 0)
                 self.assertEqual(post_json.call_count, 2)
 
-    def test_other_rejection_does_not_call_matching(self):
+    @patch("scripts.sync_to_remi.current_complete_sources",
+           return_value=({"olx_bg", "imot_bg", "alo_bg"}, True))
+    def test_other_rejection_does_not_call_matching(self, _fresh):
         with tempfile.TemporaryDirectory() as folder:
             path = os.path.join(folder, "listings.csv")
             with open(path, "w", encoding="utf-8", newline="") as handle:

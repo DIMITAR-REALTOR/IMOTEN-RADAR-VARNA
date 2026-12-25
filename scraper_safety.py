@@ -34,6 +34,10 @@ FINAL_COLUMNS = [
 ]
 
 
+# Added later; CSVs written before them are still valid.
+OPTIONAL_COLUMNS = {"Телефон_оригинал", "Телефон_за_проверка"}
+
+
 def stable_listing_id(row):
     # Always derive the persisted key from the URL. Older history CSVs do not
     # contain ID_обява, and source-local numeric IDs can collide across sites.
@@ -309,7 +313,8 @@ def validate_snapshot(df, report, enabled_sites,
                       previous_full_path="data/last_full_snapshot.json",
                       check_drop_threshold=True):
     errors = []
-    missing = [column for column in FINAL_COLUMNS if column not in df.columns]
+    missing = [column for column in FINAL_COLUMNS
+               if column not in df.columns and column not in OPTIONAL_COLUMNS]
     if missing:
         errors.append("Липсват очакваните CSV колони: " + ", ".join(missing))
 

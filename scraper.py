@@ -71,6 +71,8 @@ BGN_TO_EUR   = 1.95583
 
 PHONE_RE = re.compile(r'(?<!\d)(?:\+359|00359|359|0)[\s()./-]*(?:\d[\s()./-]*){8,9}(?!\d)')
 PHONE_CANDIDATE_RE = re.compile(r'(?<!\d)(?:\+|00)?(?:359|0)[\s()./-]*(?:\d[\s()./-]*){7,11}(?!\d)')
+PHONE_VALID_RE = re.compile(
+    r'(?<!\d)(?:(?:\+|00)?359[\s()./-]*(?:\(0\)[\s()./-]*)?|0)[2-9](?:[\s()./-]*\d){8}(?!\d)')
 URGENT_RE = re.compile(r'спешно|бързо|намалена\s+цена|веднага', re.I)
 
 PROPERTY_TYPES = {
@@ -170,13 +172,15 @@ def rand_sleep(a=1.2, b=3.0):
 
 
 def normalize_phone(raw: str) -> str | None:
-    digits = re.sub(r"\D", "", (raw or "").replace("tel:", "").replace("TEL:", ""))
+    text = (raw or "").replace("tel:", "").replace("TEL:", "")
+    text = re.sub(r"((?:\+|00)?359[\s()./-]*)\(0\)", r"\1", text)
+    digits = re.sub(r"\D", "", text)
     if digits.startswith("00"):
         digits = digits[2:]
-    if digits.startswith("0") and len(digits) == 10:
-        return "+359" + digits[1:]
     if digits.startswith("359") and len(digits) == 12:
-        return "+" + digits
+        digits = "0" + digits[3:]
+    if len(digits) == 10 and digits[0] == "0" and digits[1] in "23456789":
+        return "+359" + digits[1:]
     return None
 
 
@@ -191,7 +195,12 @@ def extract_phone_data(text: str) -> dict[str, str]:
     raw_values = []
     normalized_values = []
     needs_review = False
-    for match in PHONE_CANDIDATE_RE.finditer(text or ""):
+    text = text or ""
+    valid = list(PHONE_VALID_RE.finditer(text))
+    # Invalid-looking candidates are searched only outside the valid numbers,
+    # so trailing text ("... 2 стаи") cannot swallow a real phone.
+    rest = PHONE_VALID_RE.sub(" | ", text)
+    for match in valid + list(PHONE_CANDIDATE_RE.finditer(rest)):
         raw = match.group(0).strip()
         if raw and raw not in raw_values:
             raw_values.append(raw)
@@ -684,11 +693,29 @@ def save_debug_page(page, name: str):
         pass
 
 
+SELLER_PHONE_SELECTORS = (
+    '[data-testid="seller-phone-number"]',
+    'a[href^="tel:"], [class*="phone"]',
+)
+
+
+def seller_phone_data(page) -> dict[str, str] | None:
+    """Phones from the seller's own element, most specific selector first."""
+    for selector in SELLER_PHONE_SELECTORS:
+        text = " | ".join(
+            f"{el.get_attribute('href') or ''} | {el.inner_text() or ''}"
+            for el in page.query_selector_all(selector)
+        )
+        data = extract_phone_data(text.replace("tel:", " "))
+        if data["normalized"]:
+            return data
+    return None
+
+
 def reveal_phone(page) -> dict[str, str]:
-    before = page.inner_text("body")
-    phone_data = extract_phone_data(before)
-    if phone_data["normalized"]:
-        return phone_data
+    data = seller_phone_data(page)
+    if data:
+        return data
 
     click_first(page, [
         'button:has-text("Виж номера")',
@@ -722,33 +749,7 @@ def reveal_phone(page) -> dict[str, str]:
     ], timeout=2500)
     rand_sleep(1.5, 2.5)
 
-    phone_values = []
-    for phone_el in page.query_selector_all(
-        '[data-testid="seller-phone-number"], a[href^="tel:"], [class*="phone"]'
-    ):
-        href = phone_el.get_attribute("href") or ""
-        text = phone_el.inner_text() or ""
-        value = extract_phone_data(f"{href} {text}")
-        if value["raw"]:
-            phone_values.append(value)
-
-    body_values = extract_phone_data(page.inner_text("body"))
-    raw = []
-    normalized = []
-    needs_review = False
-    for value in [body_values, *phone_values]:
-        for item in value["raw"].split(" | "):
-            if item and item not in raw:
-                raw.append(item)
-        for item in value["normalized"].split(" | "):
-            if item and item not in normalized:
-                normalized.append(item)
-        needs_review = needs_review or value["needs_review"] == "YES"
-    return {
-        "normalized": " | ".join(normalized),
-        "raw": " | ".join(raw),
-        "needs_review": "YES" if needs_review else "",
-    }
+    return seller_phone_data(page) or extract_phone_data(page.inner_text("body"))
 
 
 def is_private(text: str) -> bool:

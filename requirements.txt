@@ -2,3 +2,4 @@ pandas
 playwright
 beautifulsoup4
 requests
+cryptography

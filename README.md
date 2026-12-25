@@ -151,3 +151,18 @@ imot.bg има реален сайтов филтър по тип продава
 - Python + [Playwright](https://playwright.dev/python/) (истински headless браузър, не суров HTTP заявки) — нужно е заради JavaScript рендиране и защитите на сайтовете.
 - Пуска се в GitHub Actions (`ubuntu-latest`), инсталира Playwright + Chromium на всеки run.
 - При грешка в debug artifact-ите (`data/*_debug.png/html`) се пазят скрийншот и HTML на страницата, на която е паднало — качват се като GitHub Actions artifact за диагностика.
+
+## Защита на данните
+
+Преди сливане в `main` добави две тайни в **Settings → Secrets and variables → Actions**:
+
+| Secret | Изискване | За какво |
+|---|---|---|
+| `RADAR_PASSWORD` | поне 14 знака | отваря радара (`docs/index.html`) |
+| `RADAR_DATA_KEY` | поне 32 случайни знака | криптира CSV, историята, checkpoint-ите и артефактите |
+
+Пази копие на двете извън GitHub: без `RADAR_DATA_KEY` архивът не може да се отвори.
+
+Локално отключване: `RADAR_DATA_KEY=... python radar_crypto.py open`
+
+Старите некриптирани файлове в репото и в git историята не се трият автоматично.
