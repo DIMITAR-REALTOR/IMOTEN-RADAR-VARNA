@@ -82,6 +82,23 @@ jobs:
           )
 
           categories = [
+              {"transaction": "sale", "category": "apartments_rooms", "url": "https://www.alo.bg/obiavi/imoti-prodajbi/apartamenti-stai/?region_id=3&location_ids=554&user_type=user"},
+              {"transaction": "sale", "category": "houses_villas", "url": "https://www.alo.bg/obiavi/imoti-prodajbi/kashti-vili/?region_id=3&location_ids=554&user_type=user"},
+              {"transaction": "sale", "category": "shops_offices", "url": "https://www.alo.bg/obiavi/imoti-prodajbi/magazini-ofisi/?region_id=3&location_ids=554&user_type=user"},
+              {"transaction": "sale", "category": "building_plots", "url": "https://www.alo.bg/obiavi/imoti-prodajbi/parceli-za-zastroiavane-investicionni-proekti/?region_id=3&location_ids=554&user_type=user"},
+              {"transaction": "sale", "category": "agricultural_land", "url": "https://www.alo.bg/obiavi/imoti-prodajbi/zemedelska-zemia-gradini-lozia-gora/?region_id=3&location_ids=554&user_type=user"},
+              {"transaction": "sale", "category": "industrial_warehouses", "url": "https://www.alo.bg/obiavi/imoti-prodajbi/promishleni-pomeshtenia-skladove/?region_id=3&location_ids=554&user_type=user"},
+              {"transaction": "sale", "category": "garages_parking", "url": "https://www.alo.bg/obiavi/imoti-prodajbi/garaji-parkomesta/?region_id=3&location_ids=554&user_type=user"},
+              {"transaction": "sale", "category": "hotels_motels", "url": "https://www.alo.bg/obiavi/imoti-prodajbi/hoteli-moteli/?region_id=3&location_ids=554&user_type=user"},
+              {"transaction": "sale", "category": "restaurants", "url": "https://www.alo.bg/obiavi/imoti-prodajbi/zavedenia/?region_id=3&location_ids=554&user_type=user"},
+              {"transaction": "rent", "category": "apartments", "url": "https://www.alo.bg/obiavi/imoti-naemi/apartamenti/?region_id=3&location_ids=554&user_type=user"},
+              {"transaction": "rent", "category": "houses_villas", "url": "https://www.alo.bg/obiavi/imoti-naemi/kashti-vili/?region_id=3&location_ids=554&user_type=user"},
+              {"transaction": "rent", "category": "shops_offices", "url": "https://www.alo.bg/obiavi/imoti-naemi/magazini-ofisi/?region_id=3&location_ids=554&user_type=user"},
+              {"transaction": "rent", "category": "restaurants", "url": "https://www.alo.bg/obiavi/imoti-naemi/zavedenia/?region_id=3&location_ids=554&user_type=user"},
+              {"transaction": "rent", "category": "garages_parking", "url": "https://www.alo.bg/obiavi/imoti-naemi/garaji-parkingi-parkomesta/?region_id=3&location_ids=554&user_type=user"},
+              {"transaction": "rent", "category": "industrial_warehouses", "url": "https://www.alo.bg/obiavi/imoti-naemi/promishleni-pomeshtenia-skladove/?region_id=3&location_ids=554&user_type=user"},
+              {"transaction": "rent", "category": "hotels_rest_stations", "url": "https://www.alo.bg/obiavi/imoti-naemi/hoteli-pochivni-stancii/?region_id=3&location_ids=554&user_type=user"},
+              {"transaction": "rent", "category": "plots_terrain", "url": "https://www.alo.bg/obiavi/imoti-naemi/parceli-tereni/?region_id=3&location_ids=554&user_type=user"},
           ]
 
           area_labels = ("Квадратура",)
