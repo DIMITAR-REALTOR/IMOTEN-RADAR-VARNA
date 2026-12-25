@@ -138,3 +138,21 @@
 - Не са променяни scraper/parser код, CSV договор, тестове, workflow-и, dashboard, history/checkpoints, REMI или база данни. Не е създаван branch и не е извършван merge.
 - PR #9 остава open/Draft, not merged.
 - Статус: `COMPLETED` за създаването на спецификацията; не означава внедрена или live-валидирана нормализация.
+
+
+## 2026-12-25 — Одит: точни полета от scraper до REMI
+
+- Task ID: `IRV-PROPERTY-DATA-LINEAGE-20261225-04`.
+- Отчет: `docs/agents/reports/20261225-193925-property-data-lineage-audit.md`.
+- Scraper repo/branch: `DIMITAR-REALTOR/IMOTEN-RADAR-VARNA` / `fix/alo-new-listing-layout`.
+- REMI repo е прегледано read-only на `main`, HEAD `63b84b7171eb936ace9a6d0b05845d0aef15f588`; Supabase production schema/data са проверени read-only в проект `celztqhnejrhabgutnho`.
+- Проследени са източниковите полета за OLX/ALO/imot.bg, 19-те финални CSV колони, listing checkpoints JSONL, run diagnostics, history CSV, dashboard data, `scripts/sync_to_remi.py`, REMI API ingestion, таблиците `market_listings_raw`, `properties`, `market_listing_snapshots`, `market_listing_price_history`, `property_activity_log`, `listings` и UI за частни обяви.
+- Потвърдени критични разминавания: parser-ът още конвертира BGN към EUR; няма VAT/ДДС структура; една площна колона смесва видове площ; няма структурирани floor/rooms/ideal shares; липсва rent period/price status; title се извежда от description; в REMI missing price може да се запише като 0.
+- Потвърдено: пълният URL се пази в scraper `Източник` → REMI `url` и се показва в detail view на частната обява; не се показва като отделен линк на listing card.
+- Read-only агрегат от production DB към момента: 36 840 market rows; 1 450 zero-price; 1 022 missing area; 7 126 missing subtype; 16 909 missing phone; 422 missing photo; 345 empty source_metadata; seller types: 5 141 private / 30 577 agency / 1 122 unknown.
+- Правилата на възложителя са записани в индивидуалния отчет: EUR only/no BGN conversion; VAT included by default unless explicitly excluded; private-person exemption; ЧЖП и РЗП са различни понятия, без ЧЗП; обща площ водеща; plain площ водеща при парцел/склад; ideal/common shares отделно.
+- Live HTML OLX/imot.bg и tests: NOT RUN. ALO е налична само предходна card-only проверка. Production scraper workflow и REMI import: NOT RUN.
+- Променени файлове: само новият отчет и този append-only запис. Няма промени по код, тестове, workflow, CSV/history/checkpoints, dashboard, REMI код/API или база данни.
+- Начален scraper HEAD: `cd098e0964d8b2a6c470bbd92431b92130a549c1`; branch остава `fix/alo-new-listing-layout`. HEAD преди Activity Log update: `84ecac33de4d4750b3cf09591fcf2723f6ec361e`.
+- PR #9 остава open/Draft/not merged. Не е създаван branch.
+- Статус: `COMPLETED` за read-only одита; всички корекции остават извън обхвата и не са внедрени.
