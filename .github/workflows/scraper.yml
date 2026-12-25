@@ -143,7 +143,6 @@ jobs:
           name: scrape-checkpoints-non-olx
           path: data/staging/checkpoints-non_olx.sealed
           if-no-files-found: ignore
-          retention-days: 90
 
   scrape-olx:
     name: Обход OLX.bg (самостоятелен максимум)
@@ -268,7 +267,6 @@ jobs:
           name: scrape-checkpoints-olx
           path: data/staging/checkpoints-olx.sealed
           if-no-files-found: ignore
-          retention-days: 90
 
   archive-partial-checkpoints:
     name: Криптиран архив на checkpoint-ите
