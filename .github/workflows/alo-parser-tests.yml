@@ -82,26 +82,9 @@ jobs:
           )
 
           categories = [
-              {"transaction": "sale", "category": "apartments_rooms", "hint": "апартамент", "url": "https://www.alo.bg/obiavi/imoti-prodajbi/apartamenti-stai/?region_id=3&location_ids=554&user_type=user"},
-              {"transaction": "sale", "category": "houses_villas", "hint": "къща вила", "url": "https://www.alo.bg/obiavi/imoti-prodajbi/kashti-vili/?region_id=3&location_ids=554&user_type=user"},
-              {"transaction": "sale", "category": "shops_offices", "hint": "магазин офис", "url": "https://www.alo.bg/obiavi/imoti-prodajbi/magazini-ofisi/?region_id=3&location_ids=554&user_type=user"},
-              {"transaction": "sale", "category": "building_plots", "hint": "парцел терен", "url": "https://www.alo.bg/obiavi/imoti-prodajbi/parceli-za-zastroiavane-investicionni-proekti/?region_id=3&location_ids=554&user_type=user"},
-              {"transaction": "sale", "category": "agricultural_land", "hint": "земеделска земя", "url": "https://www.alo.bg/obiavi/imoti-prodajbi/zemedelska-zemia-gradini-lozia-gora/?region_id=3&location_ids=554&user_type=user"},
-              {"transaction": "sale", "category": "industrial_warehouses", "hint": "промишлен имот склад", "url": "https://www.alo.bg/obiavi/imoti-prodajbi/promishleni-pomeshtenia-skladove/?region_id=3&location_ids=554&user_type=user"},
-              {"transaction": "sale", "category": "garages_parking", "hint": "гараж паркомясто", "url": "https://www.alo.bg/obiavi/imoti-prodajbi/garaji-parkomesta/?region_id=3&location_ids=554&user_type=user"},
-              {"transaction": "sale", "category": "hotels_motels", "hint": "хотел мотел", "url": "https://www.alo.bg/obiavi/imoti-prodajbi/hoteli-moteli/?region_id=3&location_ids=554&user_type=user"},
-              {"transaction": "sale", "category": "restaurants", "hint": "заведение", "url": "https://www.alo.bg/obiavi/imoti-prodajbi/zavedenia/?region_id=3&location_ids=554&user_type=user"},
-              {"transaction": "rent", "category": "apartments", "hint": "апартамент", "url": "https://www.alo.bg/obiavi/imoti-naemi/apartamenti/?region_id=3&location_ids=554&user_type=user"},
-              {"transaction": "rent", "category": "houses_villas", "hint": "къща вила", "url": "https://www.alo.bg/obiavi/imoti-naemi/kashti-vili/?region_id=3&location_ids=554&user_type=user"},
-              {"transaction": "rent", "category": "shops_offices", "hint": "магазин офис", "url": "https://www.alo.bg/obiavi/imoti-naemi/magazini-ofisi/?region_id=3&location_ids=554&user_type=user"},
-              {"transaction": "rent", "category": "restaurants", "hint": "заведение", "url": "https://www.alo.bg/obiavi/imoti-naemi/zavedenia/?region_id=3&location_ids=554&user_type=user"},
-              {"transaction": "rent", "category": "garages_parking", "hint": "гараж паркинг паркомясто", "url": "https://www.alo.bg/obiavi/imoti-naemi/garaji-parkingi-parkomesta/?region_id=3&location_ids=554&user_type=user"},
-              {"transaction": "rent", "category": "industrial_warehouses", "hint": "промишлен имот склад", "url": "https://www.alo.bg/obiavi/imoti-naemi/promishleni-pomeshtenia-skladove/?region_id=3&location_ids=554&user_type=user"},
-              {"transaction": "rent", "category": "hotels_rest_stations", "hint": "хотел почивна станция", "url": "https://www.alo.bg/obiavi/imoti-naemi/hoteli-pochivni-stancii/?region_id=3&location_ids=554&user_type=user"},
-              {"transaction": "rent", "category": "plots_terrain", "hint": "парцел терен", "url": "https://www.alo.bg/obiavi/imoti-naemi/parceli-tereni/?region_id=3&location_ids=554&user_type=user"},
           ]
 
-          area_labels = ("Квадратура", "Площ", "Площ на парцела", "Застроена площ", "РЗП", "Площ на имота")
+          area_labels = ("Квадратура",)
           result = {
               "checked_at_utc": datetime.now(timezone.utc).isoformat(),
               "source": "alo.bg",
@@ -204,7 +187,7 @@ jobs:
                           description = clean_text(strip_nav_junk(
                               f"{title} | {desc_el.inner_text() if desc_el else ''}"
                           ), 600)
-                          property_type = detect_type(f"{category['hint']} {type_raw} {description}")
+                          property_type = detect_type(f"{type_raw} {description}")
                           if property_type:
                               item["property_type_values_found"] += 1
 
