@@ -45,3 +45,15 @@
 - Безопасност: съществуващият scraper workflow не е стартиран, защото продължава към merge/publish, запис на данни и REMI sync.
 - Промени: добавен е само този доклад и записът в Activity Log; няма промени по scraper кода, workflow-ите, CSV/историята, production или REMI; няма merge.
 - Следваща стъпка: възстановяване/посочване на AGENTS.md и добавяне на отделен test-only workflow към същия PR branch, без publication и sync.
+
+## 2026-12-25 — ALO parser governance and validation follow-up
+
+- Доклад: `docs/agents/reports/20261225-alo-validation-followup.md`.
+- PR: #9, branch `fix/alo-new-listing-layout`.
+- Създаден е root `AGENTS.md` със scraper-специфични правила, адаптирани от REMI governance структурата.
+- Създаден е изолиран workflow `.github/workflows/alo-parser-tests.yml`, който изпълнява само ALO parser unit tests; не стартира scraping, publish, history archive или REMI sync.
+- Съществуващият тестов файл има 10 test methods.
+- GitHub Actions run: [51790481626](https://github.com/DIMITAR-REALTOR/IMOTEN-RADAR-VARNA/actions/runs/51790481626); последно наблюдаван статус `in_progress`, без потвърден резултат.
+- Проверки 2–5 остават непотвърдени поради липса на реален ALO HTML/traceable real card examples и липса на безопасен card-only режим: текущият `scrape_alo()` отваря detail page за всяка обява и извлича телефон.
+- Не са променяни `scraper.py`, `scraper_safety.py`, scraper функции, listing data/CSV/history/checkpoints, REMI код/данни или daily workflow.
+- PR #9 остава Draft и не е merge-нат. Статус: `PARTIAL — NOT READY FOR MERGE`.
