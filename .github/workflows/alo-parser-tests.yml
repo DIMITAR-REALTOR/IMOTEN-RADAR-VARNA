@@ -1,4 +1,4 @@
-name: ALO parser unit tests
+name: ALO parser validation
 
 on:
   push:
@@ -38,3 +38,151 @@ jobs:
 
       - name: Run ALO parser unit tests
         run: python -m unittest discover -s tests -p "test_alo_parser.py" -v
+
+  alo-live-card-validation:
+    name: ALO live card-only validation (no detail pages)
+    needs: alo-parser-unit-tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Checkout PR branch
+        uses: actions/checkout@v7
+
+      - name: Set up Python
+        uses: actions/setup-python@v7
+        with:
+          python-version: "3.11"
+          cache: pip
+
+      - name: Install dependencies and Chromium
+        run: |
+          python -m pip install -r requirements.txt
+          python -m playwright install --with-deps chromium
+
+      - name: Inspect one real ALO results page without opening listing details
+        run: |
+          mkdir -p validation-artifacts
+          python - <<'PY'
+          import json
+          import re
+          from datetime import datetime, timezone
+          from pathlib import Path
+          from playwright.sync_api import sync_playwright
+          from scraper import (
+              classify_alo_seller,
+              clean_text,
+              detect_type,
+              extract_alo_param,
+              extract_alo_publisher,
+              extract_sqm,
+              strip_nav_junk,
+              to_eur,
+          )
+
+          url = "https://www.alo.bg/obiavi/imoti-prodajbi/apartamenti-stai/?user_type=user&location_ids=554&region_id=3"
+          result = {
+              "checked_at_utc": datetime.now(timezone.utc).isoformat(),
+              "source": "alo.bg",
+              "scope": "one Varna apartments-for-sale results page; card DOM only",
+              "detail_pages_opened": 0,
+              "phone_reveal_attempted": False,
+              "cards_seen": 0,
+              "cards_with_link": 0,
+              "cards_with_title": 0,
+              "publisher_values_found": 0,
+              "price_values_found": 0,
+              "valid_eur_prices": 0,
+              "missing_price": 0,
+              "unparseable_price": 0,
+              "area_values_found": 0,
+              "property_type_values_found": 0,
+              "seller_classifications": {},
+              "normalized_samples": [],
+          }
+
+          with sync_playwright() as p:
+              browser = p.chromium.launch(headless=True)
+              context = browser.new_context(
+                  user_agent="Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 Chrome/131.0.0.0 Safari/537.36",
+                  locale="bg-BG",
+                  extra_http_headers={"Accept-Language": "bg-BG,bg;q=0.9,en;q=0.8"},
+              )
+              page = context.new_page()
+              page.goto(url, wait_until="domcontentloaded", timeout=45000)
+              page.evaluate("window.scrollTo(0, document.body.scrollHeight)")
+              page.wait_for_timeout(1500)
+              cards = page.query_selector_all(".listvip-item, .listtop-item")
+              result["cards_seen"] = len(cards)
+
+              for card in cards:
+                  link_el = card.query_selector("a[href]")
+                  if link_el and link_el.get_attribute("href"):
+                      result["cards_with_link"] += 1
+                  title_el = card.query_selector(".listvip-item-title, .listtop-item-title")
+                  title = clean_text(title_el.inner_text()) if title_el else ""
+                  if title:
+                      result["cards_with_title"] += 1
+                  publisher = extract_alo_publisher(card)
+                  if publisher:
+                      result["publisher_values_found"] += 1
+
+                  price_raw = extract_alo_param(card, "Цена")
+                  area_raw = extract_alo_param(card, "Квадратура")
+                  type_raw = extract_alo_param(card, "Вид на имота")
+                  desc_el = card.query_selector(".listvip-desc, .listtop-desc")
+                  description = clean_text(strip_nav_junk(
+                      f"{title} | {desc_el.inner_text() if desc_el else ''}"
+                  ), 600)
+
+                  if price_raw:
+                      result["price_values_found"] += 1
+                      price_eur = to_eur(price_raw)
+                      if price_eur is not None:
+                          result["valid_eur_prices"] += 1
+                      elif not re.search(
+                          r"по\\s+договаряне|при\\s+запитване|не\\s+е\\s+посочена",
+                          price_raw,
+                          re.I,
+                      ):
+                          result["unparseable_price"] += 1
+                  else:
+                      result["missing_price"] += 1
+
+                  area = extract_sqm(area_raw) or extract_sqm(title)
+                  if area is not None:
+                      result["area_values_found"] += 1
+                  property_type = detect_type(f"{type_raw} {description}")
+                  if property_type:
+                      result["property_type_values_found"] += 1
+
+                  seller = classify_alo_seller(publisher, description)
+                  result["seller_classifications"][seller] = (
+                      result["seller_classifications"].get(seller, 0) + 1
+                  )
+                  if len(result["normalized_samples"]) < 10:
+                      result["normalized_samples"].append({
+                          "price_eur": price_eur if price_raw else None,
+                          "area_sqm": area,
+                          "property_type": property_type,
+                          "seller_class": seller,
+                      })
+
+              page.close()
+              context.close()
+              browser.close()
+
+          output = Path("validation-artifacts/alo-live-card-validation.json")
+          output.write_text(json.dumps(result, ensure_ascii=False, indent=2), encoding="utf-8")
+          print(json.dumps(result, ensure_ascii=False, indent=2))
+          if result["cards_seen"] == 0:
+              raise SystemExit("No ALO cards were returned; live validation is inconclusive.")
+          PY
+
+      - name: Upload card-only validation report
+        if: always()
+        uses: actions/upload-artifact@v6
+        with:
+          name: alo-live-card-validation
+          path: validation-artifacts/alo-live-card-validation.json
+          if-no-files-found: ignore
+          retention-days: 3
