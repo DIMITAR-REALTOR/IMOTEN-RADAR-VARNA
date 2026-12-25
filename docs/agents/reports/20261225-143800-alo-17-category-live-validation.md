@@ -74,10 +74,10 @@ The available GitHub connector can read/write repository files and inspect GitHu
 
 
 
-## Completed live results — run 51802876867
+## Completed live results — run 51802978126
 
-Run URL: https://github.com/DIMITAR-REALTOR/IMOTEN-RADAR-VARNA/actions/runs/51802876867
-Artifact: https://github.com/DIMITAR-REALTOR/IMOTEN-RADAR-VARNA/actions/runs/51802876867/artifacts/17854603415
+Run URL: https://github.com/DIMITAR-REALTOR/IMOTEN-RADAR-VARNA/actions/runs/51802978126
+Artifact: https://github.com/DIMITAR-REALTOR/IMOTEN-RADAR-VARNA/actions/runs/51802978126/artifacts/17855072421
 
 - Unit test job: SUCCESS; 10 test methods.
 - Live card-only job: SUCCESS.
@@ -125,7 +125,7 @@ The above production gaps were not modified because the authorized scope exclude
 ## Initial status
 
 - Unit tests: PASS in run 51802978126 on head ce4d7078078852f887ec78137ae9039ad531adef (10 test methods in tests/test_alo_parser.py).
-- Live checks across all 17 categories: PASS for page access/card selector execution in run 51802876867 (head cb228af077c5a3795a790bdaeae3e4c74e616a62); unit job and live job both completed successfully. 17/17 HTTP 200; 0 page errors; 0 categories with zero cards; 435 cards total; 435 links; 435 titles; 406 publisher values; no detail pages opened and no phone reveal attempted. Artifact: https://github.com/DIMITAR-REALTOR/IMOTEN-RADAR-VARNA/actions/runs/51802876867/artifacts/17854603415.
+- Live checks across all 17 categories: PASS for page access/card selector execution in run 51802978126 (head ce4d7078078852f887ec78137ae9039ad531adef); unit job and live job both completed successfully. 17/17 HTTP 200; 0 page errors; 0 categories with zero cards; 435 cards total; 435 links; 435 titles; 406 publisher values; no detail pages opened and no phone reveal attempted. Artifact: https://github.com/DIMITAR-REALTOR/IMOTEN-RADAR-VARNA/actions/runs/51802978126/artifacts/17855072421.
 - Production missing-price/parse-error report end-to-end: NOT RUN. Static inspection confirms scrape_alo increments sites.alo.bg.missing_price when Цена is absent and calls record_parse_error for an unparseable present price; record_parse_error increments site/pass parse_errors. A full production report runtime scenario has not been executed.
 - Seller classification ground-truth verification: NOT VERIFIED. Aggregate classifier output across 435 cards: 168 agency, 245 unidentified, 22 private-person. No user-supplied known-owner/agency/investor examples were provided to establish false-positive/false-negative correctness.
 - Final status: PARTIAL — NOT READY FOR MERGE. The 17-page card-only check passed, but live extraction exposed price/area label mismatches; production ALO passes omit two sale categories; seller ground-truth and production report counter tests remain incomplete.
