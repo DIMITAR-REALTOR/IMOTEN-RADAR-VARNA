@@ -67,3 +67,19 @@
 - Непотвърдени: реалният HTML/selector резултат, seller classification върху реални карти, price/area/type върху реални карти и production missing-price/parse-error отчетът.
 - Без промени по scraper production функции, scraper data, REMI код/данни или daily workflow. PR #9 остава Draft, без merge.
 - Статус: `PARTIAL — NOT READY FOR MERGE`.
+
+
+## 2026-12-25 — ALO live validation expansion to 17 Varna categories
+
+- Доклад: `docs/agents/reports/20261225-143800-alo-17-category-live-validation.md`.
+- PR #9, branch `fix/alo-new-listing-layout`; current work remains isolated to the test workflow and audit documentation.
+- Разширен е `.github/workflows/alo-parser-tests.yml` към 17 предоставени URL адреса: 9 категории продажби и 8 категории наеми. Live проверката използва само DOM на резултатните карти и не отваря детайлни страници, не разкрива телефони и не записва обяви/данни.
+- Тестовата логика е подравнена с production extraction за площ и тип; поправен е regex за фразите при договаряне на цена. Добавени са push path filters и concurrency за ограничаване на излишни повторни изпълнения.
+- Unit tests: PASS в GitHub Actions run 51802978126 (10 test methods).
+- Междинен невалиден run 51802648286: workflow версията на commit c270aba8... съдържаше празен списък категории (0 категории/0 карти) и е отчетен като невалиден, не като live резултат. Пълният allowlist е възстановен в commit cb228af077c5a3795a790bdaeae3e4c74e616a62 и проверен — 9 продажби + 8 наеми.
+- Live 17-category job: все още IN PROGRESS към записа; run 51802978126, job 160150521097. Няма финални броячи за категориите към този момент.
+- Статичен преглед на production `ALO_DEAL_PASSES` установи 7 категории продажби и 8 наеми; липсват продажба на хотели/мотели и заведения. Не са променяни `scraper.py` или production функции поради изричната граница на обхвата.
+- Статичен преглед: липсваща цена увеличава `sites.alo.bg.missing_price`; налична, но невалидна цена извиква `record_parse_error`, което увеличава site/pass `parse_errors`. Production report counter end-to-end не е изпълнен.
+- Seller ground-truth не е потвърден: няма предоставени реални примери с известен тип продавач; aggregate класификациите сами по себе си не доказват точност.
+- Без промени по scraper production функции, CSV/history/checkpoints, REMI, Supabase, daily scraper workflow или dashboard. PR #9 остава Draft и не е merge-нат.
+- Статус: `PARTIAL — NOT READY FOR MERGE`.
