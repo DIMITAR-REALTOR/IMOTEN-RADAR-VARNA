@@ -1526,6 +1526,13 @@ IMOT_EXCLUDED_SELLER_RE = re.compile(
 )
 
 
+def classify_imot_seller(seller_marker: bool, seller_override: str | None = None) -> str:
+    """Без sites-филтър липсата на .seller не доказва, че подателят е частно лице."""
+    if seller_override:
+        return seller_override
+    return "агенция" if seller_marker else "неидентифициран"
+
+
 def _scrape_imot_pages(page, context, base_url: str, deal_label: str, pass_label: str,
                         seller_override: str | None = None, investor_override: bool | None = None,
                         report=None) -> list[dict]:
@@ -1593,7 +1600,7 @@ def _scrape_imot_pages(page, context, base_url: str, deal_label: str, pass_label
                 if IMOT_EXCLUDED_SELLER_RE.search(card_text):
                     continue
                 seller_marker = card.query_selector(".seller") is not None
-                seller_label = seller_override or ("агенция" if seller_marker else "частно лице")
+                seller_label = classify_imot_seller(seller_marker, seller_override)
 
                 title_el = card.query_selector(".zaglavie a.title")
                 if not title_el:
