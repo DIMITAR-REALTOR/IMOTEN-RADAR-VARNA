@@ -7,7 +7,7 @@
 - Repository: DIMITAR-REALTOR/IMOTEN-RADAR-VARNA
 - Branch: `fix/alo-new-listing-layout`
 - Начален commit: `9853531cea096f69973f5bbdbda39727548fd391`
-- Текущ commit при последната проверка: `f355fa6e12e7d02b6b3b55ec967abbc162751377`
+- Текущ commit при последната проверка: `32b741273c57e0efb0825064b82ac82dd9a28837` (документационен commit след стартирането на run-а)
 - Междинни commits: `b2116b2ab027efb3d70e73f157fc6173971d1b01` (начален отчет), `b8c38d8a0bc6668cee2e1bd5b908f64d545a3c9c` (workflow), `f355fa6e12e7d02b6b3b55ec967abbc162751377` (еднократен push trigger)
 - PR: #9 — https://github.com/DIMITAR-REALTOR/IMOTEN-RADAR-VARNA/pull/9 (Open/Draft, not merged)
 - Main при старта и последната проверка: `0974da6ecd3ca19457cffebac9897fd670758f14` (не е променян)
@@ -48,7 +48,7 @@
 
 - Статичен преглед на workflow/script пътя: извършен; потвърден staging-only изход преди production CSV/history/photo/dashboard операции.
 - GitHub Actions разпознава новия workflow и стартира run `52018934107` с event `push`, head `f355fa6e12e7d02b6b3b55ec967abbc162751377`.
-- Последна проверка на jobs: OLX job `160838466016` — `in_progress`; imot.bg job `160838465619` — `queued`.
+- Последна проверка на jobs: OLX job `160838466016` — `in_progress` (инсталира dependencies/Chromium); imot.bg job `160838465619` — `in_progress` (инсталира dependencies/Chromium).
 - OLX live validation: IN PROGRESS; резултатите още не са налични.
 - imot.bg live validation: QUEUED; резултатите още не са налични.
 - Unit tests за новия workflow: NOT RUN отделно; GitHub Actions ще валидира YAML/steps при изпълнение. Съществуващият ALO unit-test workflow е отделен.
