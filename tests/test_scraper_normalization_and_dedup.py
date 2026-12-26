@@ -85,6 +85,13 @@ class DeduplicationTests(unittest.TestCase):
         ])])
         self.assertEqual(len(frame), 2)
 
+    def test_missing_prices_do_not_make_identical_descriptions_duplicates(self):
+        frame = merge_rows([pd.DataFrame([
+            self._row("https://alo.bg/123", "Еднакво описание", price=""),
+            self._row("https://imot.bg/456", "Еднакво описание", price=""),
+        ])])
+        self.assertEqual(len(frame), 2)
+
 
 if __name__ == "__main__":
     unittest.main()
