@@ -212,3 +212,16 @@
 - Dependent ALO 17-category card-only validation was `IN PROGRESS` at checkout at the time of this log update. It does not open listing detail pages or reveal phones.
 - OLX/imot.bg live checks, production scraper and REMI sync remain `NOT RUN`.
 - Status: `PARTIAL` — unit tests pass; live ALO validation and production checks remain outstanding.
+
+
+## 2026-12-26 — Изолиран live workflow за OLX.bg и imot.bg
+
+- Task ID: `IRV-20261226-LIVE-OLX-IMOT`; доклад: `docs/agents/reports/20261226-223200-olx-imot-isolated-live-validation.md`.
+- Branch: `fix/alo-new-listing-layout`; PR #9 остава Open/Draft, не е merge-нат. `main` не е променян.
+- Добавен е `.github/workflows/olx-imot-isolated-live-validation.yml` с два независими job-а и ограничен обем — една резултатна страница за всеки OLX sale/rent pass и една страница за всеки imot.bg pass.
+- Използва се само `SCRAPE_STAGING_ONLY=1`; OLX private pass е единственият активен, телефоните са изключени; imot.bg изисква съществуващите login secrets, без detail pages/phone reveal.
+- CSV и checkpoints остават само във временния runner workspace и не се качват. Artifact-ът е само агрегирано резюме без обяви, URL-и, описания, телефони или credentials.
+- GitHub Actions run `52018934107`: стартиран на head `f355fa6e12e7d02b6b3b55ec967abbc162751377`; при последната проверка OLX job `160838466016` е `in_progress`, imot.bg job `160838465619` е `queued`.
+- Live резултати: IN PROGRESS / NOT YET CONFIRMED. Отделен брояч за изключени банки/ЧСИ липсва в текущия report и не се представя като измерен.
+- Production scraper, merge, publish, archive, history, dashboard и REMI sync: NOT RUN. Няма промяна по production workflow, secrets или `main`.
+- Статус: `PARTIAL` — изолираният workflow е създаден и стартиран; финалните live резултати чакат завършване на двата job-а.
