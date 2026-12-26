@@ -3,7 +3,7 @@
 - Task ID: IRV-REPAIR-20261226-01
 - Agent/tool identity: ChatGPT via GitHub connector (declared tool identity; not independently authenticated)
 - Start (UTC): 2026-12-26T20:39:33Z (creation commit timestamp)
-- Last verified state (UTC): 2026-12-26T20:45:29Z
+- Last verified state (UTC): 2026-12-26T20:46:19Z
 - Requested task: implement EUR-only price parsing, clean-area-only extraction, source seller scope, and safe duplicate rules.
 - Confirmed business rules:
   - OLX and ALO: private-person result streams only.
@@ -14,7 +14,7 @@
 - Branch: fix/alo-new-listing-layout
 - Baseline before this task: 50800542f38c0e518506f475b32a651eac3992f0
 - Initial branch HEAD after creating this report: 31e11d499b3bfff93bd10f92f518d12df2399708
-- Current branch HEAD: 65da3361d5affe3fa25bff7d753b818ab442f58d
+- Latest verified branch HEAD before this final report update: 1ed9caa8169769921a483202abcd165828994c66
 - PR: #9, base main, open/Draft, not merged; mergeable=true at last check.
 - Governance: root AGENTS.md read; no AGENTS.md found in scripts/, tests/, .github/ or .github/workflows/. docs/agents/REPORT_TEMPLATE.md is absent; report follows AGENTS.md section 3.
 - Changes implemented:
@@ -26,7 +26,7 @@
 - REMI compatibility check: REMI market import schema at commit 0ee854a474d8da20863903be9c36a35c41612b56 accepts seller_type private/agency/unknown. Builders/investors therefore remain agency in seller_type and are separately marked От_инвеститор=YES; no REMI code or database was changed.
 - Tests:
   - Earlier intermediate workflow run 52005856177: unit-test job SUCCESS, but subsequent code changes mean this is not final-head verification.
-  - Final-head push workflow run 52006223672 for commit 00448d8ccfc5b30b03a5b642853d3528ca0be6f5: unit-test job SUCCESS (all tests matching tests/test_*.py); ALO 17-category card-only validation job IN PROGRESS at checkout on last check.
+  - Final-head push workflow run 52006223672 for commit 00448d8ccfc5b30b03a5b642853d3528ca0be6f5: unit-test job SUCCESS (all tests matching tests/test_*.py); ALO 17-category card-only validation job IN PROGRESS at checkout on last check (run 52006223672; not yet concluded).
   - OLX live validation: NOT RUN.
   - imot.bg live validation: NOT RUN.
   - Production scraper, production workflow, and REMI sync: NOT RUN.
