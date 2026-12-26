@@ -188,3 +188,18 @@
 - Automatic ALO parser validation runs `51995450203` and `51995446680` are queued for the integrated HEAD; test outcome pending.
 - No production scraper workflow, REMI sync, secrets/environment change, force push or branch deletion.
 - Status: `PARTIAL` — branch sync and integration complete; CI and post-merge code review pending.
+
+## 2026-12-26 — Scraper seller scope, EUR/clean-area normalization and deduplication repair
+
+- Task ID: `IRV-REPAIR-20261226-01`; report: `docs/agents/reports/20261226-170000-scraper-normalization-seller-dedup-repair.md`.
+- Branch: `fix/alo-new-listing-layout`; baseline `50800542f38c0e518506f475b32a651eac3992f0`; current HEAD at log preparation `65da3361d5affe3fa25bff7d753b818ab442f58d`.
+- OLX now runs only the private seller pass. ALO continues using `user_type=user`, excludes recognized company sellers and does not relabel unidentified publishers as private.
+- imot.bg maps `fe_agkinds=0` to private; `2` and `4` to `Тип_продавач=агенция` plus `От_инвеститор=YES` as one builder/investor group compatible with REMI's seller enum. Bank and ЧСИ patterns are excluded. If login/filter evidence is absent, a missing `.seller` marker now yields `неидентифициран`, not private.
+- Price parsing accepts explicit EUR only; BGN is not converted. Area parsing accepts explicit clean-area/ЧЗП labels only.
+- Main scraper and staging merge now deduplicate only by the same non-empty URL or same positive price plus the complete identical description. Phone, area and description-prefix dedupe removed; no-price rows are not collapsed by description.
+- Added 10 tests; CI workflow updated to discover all `tests/test_*.py` files. README and CONTEXT updated.
+- REMI compatibility checked read-only: API seller enum is `private/agency/unknown`; builder/investor group remains `agency` plus `От_инвеститор=YES`. No REMI repo, API or database changes.
+- Final-head CI run `52006223672` was IN PROGRESS at checkout; unit tests and ALO 17-category card-only validation are not yet confirmed on final HEAD. OLX/imot.bg live validation, production scrape and REMI sync: NOT RUN.
+- Full canonical schema rollout (raw observations, multiple area values, VAT/period metadata and downstream schema changes) remains outside this repair.
+- No new branch; `main` unchanged; PR #9 remains open/Draft/not merged. No production data or secrets changed.
+- Status: `PARTIAL` — code changes implemented on the existing branch; final-head CI and live validation pending.
