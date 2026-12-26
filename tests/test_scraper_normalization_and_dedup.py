@@ -33,8 +33,8 @@ class NormalizationTests(unittest.TestCase):
             IMOT_AGKIND_PASSES,
             [
                 (0, "частно лице", False),
-                (2, "строител/инвеститор", True),
-                (4, "строител/инвеститор", True),
+                (2, "агенция", True),
+                (4, "агенция", True),
             ],
         )
 
