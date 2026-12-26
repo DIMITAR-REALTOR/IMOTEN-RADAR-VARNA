@@ -39,7 +39,7 @@ class NormalizationTests(unittest.TestCase):
         )
 
     def test_imot_bank_and_bailiff_exclusion_patterns(self):
-        for text in ("Банка ДСК", "ЧСИ Иван Иванов", "Частен съдебен изпълнител"):
+        for text in ("Банка ДСК", "банкова институция", "ЧСИ Иван Иванов", "Ч.С.И. Иван Иванов", "Частен съдебен изпълнител"):
             self.assertRegex(text, IMOT_EXCLUDED_SELLER_RE)
 
 
