@@ -68,7 +68,7 @@ OLX_FETCH_PHONES = os.environ.get("OLX_FETCH_PHONES", "0") == "1"
 # които не са тествани "на живо" (виж README, "Известни ограничения").
 IMOT_FETCH_FULL_DESC = os.environ.get("IMOT_FETCH_FULL_DESC", "0") == "1"
 HISTORY_DIR  = "data/history"
-BGN_TO_EUR   = 1.95583
+# BGN is deliberately not converted; only explicit EUR values are comparable.
 
 PHONE_RE = re.compile(r'(?<!\d)(?:\+359|00359|359|0)[\s()./-]*(?:\d[\s()./-]*){8,9}(?!\d)')
 PHONE_CANDIDATE_RE = re.compile(r'(?<!\d)(?:\+|00)?(?:359|0)[\s()./-]*(?:\d[\s()./-]*){7,11}(?!\d)')
@@ -457,34 +457,43 @@ def site_from_link(link: str) -> str:
 
 
 def to_eur(price_str: str) -> int | None:
+    """Връща само изрично посочена EUR стойност; никога не конвертира BGN."""
     if not price_str:
         return None
-    s = str(price_str).replace(" ", "").replace("\xa0", "")
-    m = re.search(r'([\d]+(?:[.,]\d+)?)', s)
-    if not m:
+    raw = str(price_str).replace("\xa0", " ")
+    eur_matches = list(re.finditer(
+        r'(?<![\d])([\d][\d\s.,]*)(?=\s*(?:€|EUR|евро)(?=\s|$|[^\w]))|'
+        r'(?:(?:€|EUR|евро)\s*)([\d][\d\s.,]*)',
+        raw, re.I,
+    ))
+    if not eur_matches:
         return None
+    token = next((m.group(1) or m.group(2) for m in eur_matches if m.group(1) or m.group(2)), "")
+    token = re.sub(r"\s+", "", token).replace(",", ".")
+    if re.fullmatch(r"\d{1,3}(?:\.\d{3})+", token):
+        token = token.replace(".", "")
     try:
-        val = float(m.group(1).replace(",", "."))
-        if "лв" in s or "BGN" in s:
-            val = val / BGN_TO_EUR
-        return int(round(val))
-    except Exception:
+        value = float(token)
+        return int(round(value)) if value > 0 else None
+    except (TypeError, ValueError, OverflowError):
         return None
 
 
 def extract_sqm(text: str) -> int | None:
-    patterns = [
-        r'(\d{1,4}(?:[.,]\d{1,2})?)\s*(?:кв\.?\s*м\.?|квм|m2|m²|sq\.?\s*m)',
-        r'(?:площ|застроена\s+площ|квадратура)\D{0,20}(\d{1,4}(?:[.,]\d{1,2})?)',
+    """Взема чиста площ само при изричен етикет; не подменя с РЗП/ЗП/обща площ."""
+    raw = str(text or "")
+    clean_patterns = [
+        r'(?:чиста\s+(?:застроена\s+)?площ|чзп|ч\.\s*з\.\s*п\.)\D{0,24}(\d{1,4}(?:[.,]\d{1,2})?)',
+        r'(\d{1,4}(?:[.,]\d{1,2})?)\s*(?:кв\.?\s*м\.?|квм|m2|m²|sq\.?\s*m)\s*(?:чиста\s+площ|чзп)',
     ]
-    for pattern in patterns:
-        m = re.search(pattern, text or "", re.I)
-        if m:
+    for pattern in clean_patterns:
+        match = re.search(pattern, raw, re.I)
+        if match:
             try:
-                value = float(m.group(1).replace(",", "."))
+                value = float(match.group(1).replace(",", "."))
                 if 5 <= value <= 50000:
                     return int(round(value))
-            except Exception:
+            except (TypeError, ValueError, OverflowError):
                 pass
     return None
 
@@ -1091,23 +1100,15 @@ def scrape_olx(context, report=None) -> list[dict]:
             print(f"  OLX login грешка: {e}")
             print(f"  OLX login debug: data/olx_login_debug.png и data/olx_login_debug.html")
 
-    # Обхождаме и двата вида продавачи — частни лица И агенции — за да могат
-    # да се анализират/сравняват после (преди агенционните обяви изобщо не се
-    # сваляха, филтърът беше на ниво URL). Всеки ред пази "Тип_продавач".
-    # Обхождаме и продажби, и наеми (по-рано само продажби) — "Тип_сделка".
-    SELLER_PASSES = [
-        ("private", "частно лице"),
-        ("business", "агенция"),
-    ]
+    # OLX се обхожда единствено през private потока.
+    SELLER_PASSES = [("private", "частно лице")]
 
     for deal_path, deal_label in OLX_DEAL_PASSES:
         for private_business_qs, seller_label in SELLER_PASSES:
-            if seller_label == "частно лице" and deal_label == "наем":
-                pass_page_limit = MAX_OLX_PRIVATE_RENT_PAGES
-            elif seller_label == "частно лице":
-                pass_page_limit = MAX_OLX_PRIVATE_PAGES
-            else:
-                pass_page_limit = MAX_OLX_AGENCY_PAGES
+            pass_page_limit = (
+                MAX_OLX_PRIVATE_RENT_PAGES if deal_label == "наем"
+                else MAX_OLX_PRIVATE_PAGES
+            )
             if pass_page_limit < 1:
                 continue
             base_search_url = (
@@ -1333,9 +1334,8 @@ ALO_DEAL_PASSES = [
         "hoteli-pochivni-stancii",
     ]),
 ]
-# ALO: user_type=user е реалният филтър „Частни обяви“ в новия интерфейс.
-# Филтърът се подава към всяка категория и страница; сесията се зарежда
-# от ALO_STORAGE_STATE_B64 (или общия BROWSER_STORAGE_STATE_B64).
+# ALO: използва се само порталният филтър user_type=user („Частни обяви“).
+# Не се изпълнява отделен обход за агенции/фирми.
 ALO_VARNA_QS = "user_type=user&location_ids=554&region_id=3"
 
 
@@ -1420,6 +1420,11 @@ def scrape_alo(context, report=None) -> list[dict]:
                         desc_el = card.query_selector(".listvip-desc, .listtop-desc")
                         desc_full = clean_text(strip_nav_junk(f"{title} | {desc_el.inner_text() if desc_el else ''}"), 600)
                         seller_label = classify_alo_seller(publisher, desc_full)
+                        # Филтърът user_type=user ограничава резултатите до частни обяви;
+                        # известните фирмени податели се изключват допълнително.
+                        # Неизвестните не се преименуват на потвърдени частни лица.
+                        if seller_label == "агенция":
+                            continue
                         img_el = card.query_selector("img.listvip-image-img, img.listtop-image-img")
                         img = img_el.get_attribute("src") if img_el else ""
                         if img and not img.startswith("http"):
@@ -1508,9 +1513,14 @@ IMOT_DEAL_PASSES = [
 # не сме проверявали дали важи и за наеми, затова не го пробваме там.
 IMOT_AGKIND_PASSES = [
     (0, "частно лице", False),
-    (2, "агенция", True),
-    (4, "агенция", True),
+    (2, "строител/инвеститор", True),
+    (4, "строител/инвеститор", True),
 ]
+IMOT_EXCLUDED_SELLER_RE = re.compile(
+    r"\bбан(?:ка|ки|ката|ките)\b|\bчси\b|частен\s+съдебен\s+изпълнител|"
+    r"съдебен\s+изпълнител",
+    re.I,
+)
 
 
 def _scrape_imot_pages(page, context, base_url: str, deal_label: str, pass_label: str,
@@ -1576,8 +1586,9 @@ def _scrape_imot_pages(page, context, base_url: str, deal_label: str, pass_label
         page_count = 0
         for card in cards:
             try:
-                # По-рано тук прескачахме обявите от агенции (маркер ".seller").
-                # Сега ги пазим, само таг-нати — виж "Тип_продавач" по-долу.
+                card_text = card.inner_text()
+                if IMOT_EXCLUDED_SELLER_RE.search(card_text):
+                    continue
                 seller_marker = card.query_selector(".seller") is not None
                 seller_label = seller_override or ("агенция" if seller_marker else "частно лице")
 
@@ -1994,22 +2005,18 @@ def main():
         if source in in_scope_source_counts and is_in_varna_radar_scope(location):
             in_scope_source_counts[source] += 1
 
-    # Приоритет на извора при дедупликация между сайтове — печели по-надеждният
-    # маркер за "Тип_продавач": OLX (филтър на ниво URL) > imot.bg (маркер
-    # ".seller" в картата) > ALO.bg (само по ключови думи в името на подателя).
-    # drop_duplicates(keep="first") пази реда си, затова сортираме по приоритет
-    # преди дедупликацията, вместо разчитайки на реда на скрейпване по-горе.
+    # Приоритетът определя кой запис остава при доказан дубликат; сам по себе си
+    # не е основание за сливане на различни обяви.
     _SRC_PRIORITY = {"olx.bg": 0, "imot.bg": 1, "alo.bg": 2}
     df["_src_priority"] = df["Източник"].map(site_from_link).map(_SRC_PRIORITY).fillna(9)
     df = df.sort_values("_src_priority", kind="stable")
 
-    # Дедупликация по линк
-    df = df.drop_duplicates(subset=["Линк"])
-
-    # Дедупликация между сайтове по цена + описание
-    df["_desc_key"] = df["Описание"].str[:50].str.lower().str.strip()
-    df = df.drop_duplicates(subset=["Цена", "_desc_key"])
-    df = df.drop(columns=["_desc_key", "_src_priority"])
+    # Един URL идентифицира същата обява. Различни URL-и се сливат само при
+    # еднаква цена и пълно, непроменено описание.
+    df = df.drop_duplicates(subset=["Източник"], keep="first")
+    df["_description_exact"] = df["Описание"].fillna("").astype(str).str.strip()
+    df = df.drop_duplicates(subset=["Цена", "_description_exact"], keep="first")
+    df = df.drop(columns=["_description_exact", "_src_priority"])
 
     # Числови типове
     df["Цена"]        = pd.to_numeric(df["Цена"],        errors="coerce").astype("Int64")
@@ -2020,22 +2027,7 @@ def main():
     mask = df["Цена_на_квм"].isna() & df["Цена"].notna() & df["Площ_квм"].notna()
     df.loc[mask, "Цена_на_квм"] = (df.loc[mask, "Цена"] / df.loc[mask, "Площ_квм"]).round(2)
 
-    # Допълнителна дедупликация по телефон + цена + площ — хваща една и съща
-    # обява, свалена и качена наново (нов линк/ID при продавача), или подадена
-    # едновременно на два сайта с леко различно описание, което е убягнало на
-    # дедупликацията по цена+описание по-горе. Изисква съвпадение и по цена,
-    # и по площ (не само телефон), за да не слепи различни имоти на агенция
-    # с общ офис номер, но случайно еднаква цена. Ползва само първия номер от
-    # "Телефон" (полето може да съдържа няколко, разделени с " | ").
-    # Пази реда с по-висок приоритет на извора (виж сортирането по-горе).
-    df["_phone_key"] = df["Телефон"].fillna("").astype(str).str.split("|").str[0].str.strip()
-    has_phone = df["_phone_key"] != ""
-    phone_dup_mask = has_phone & df.duplicated(subset=["_phone_key", "Цена", "Площ_квм"], keep="first")
-    n_phone_dup = int(phone_dup_mask.sum())
-    if n_phone_dup:
-        print(f"\n📞 Премахнати {n_phone_dup} допълнителни дубликата по телефон+цена+площ (вероятно свалена и пак качена обява)")
-    df = df[~phone_dup_mask].reset_index(drop=True)
-    df = df.drop(columns=["_phone_key"])
+    # Телефонът идентифицира продавача, не обявата; не участва в дедупликацията.
 
     # По-рано тук трийхме изцяло обявите под наем, промъкнали се сред
     # резултатите за продажба. Сега скрейпваме наеми директно (виж
