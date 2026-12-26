@@ -2,19 +2,37 @@
 
 - Task ID: IRV-REPAIR-20261226-01
 - Agent/tool identity: ChatGPT via GitHub connector (declared tool identity; not independently authenticated)
-- Start (UTC): 2026-12-26T17:00:00Z (approximate session start; exact tool timestamp unavailable)
-- Requested task: implement EUR-only price normalization, canonical area handling, safe duplicate rules, and source-specific seller classification.
-- Business rules confirmed by user:
-  - OLX and ALO: private-person listings only.
-  - imot.bg: private persons, agencies, and builders/investors in one combined seller category; exclude banks and bailiffs (ЧСИ).
+- Start (UTC): 2026-12-26T20:39:33Z (creation commit timestamp)
+- Last verified state (UTC): 2026-12-26T20:45:29Z
+- Requested task: implement EUR-only price parsing, clean-area-only extraction, source seller scope, and safe duplicate rules.
+- Confirmed business rules:
+  - OLX and ALO: private-person result streams only.
+  - imot.bg: private persons, agencies, and builders/investors as one combined group; exclude banks and bailiffs (ЧСИ).
   - EUR only; never convert BGN.
-  - Deduplicate only exact same URL, or identical price plus fully identical description. Never deduplicate by phone/area or description prefix.
+  - Duplicate only for the same non-empty URL, or identical positive price plus fully identical description. Never deduplicate by phone, area, or description prefix.
 - Repository: DIMITAR-REALTOR/IMOTEN-RADAR-VARNA
-- Working branch: fix/alo-new-listing-layout
-- Initial HEAD: 50800542f38c0e518506f475b32a651eac3992f0 (from immediately preceding verified session; remote revalidation pending)
-- Governance: AGENTS.md read. CONTEXT.md and canonical schema reviewed. REPORT_TEMPLATE.md is absent at docs/agents/REPORT_TEMPLATE.md; using AGENTS.md section 3.
-- Scope planned: source adapters, shared normalization, duplicate merge logic, relevant tests and documentation/report/log only as needed for the approved rules.
-- Out of scope: main branch, new branches, branch deletion, force push, merge, production scraping, REMI sync, credentials/secrets, live portal access.
-- Environment limitations: GitHub connector permits remote repository file operations; no local worktree, portal credentials, or direct runtime execution is available through this session.
-- Initial checks: remote branch/PR/worktree details and all affected files are being revalidated. Tests not yet run.
-- Status: IN PROGRESS.
+- Branch: fix/alo-new-listing-layout
+- Baseline before this task: 50800542f38c0e518506f475b32a651eac3992f0
+- Initial branch HEAD after creating this report: 31e11d499b3bfff93bd10f92f518d12df2399708
+- Current branch HEAD: 65da3361d5affe3fa25bff7d753b818ab442f58d
+- PR: #9, base main, open/Draft, not merged; mergeable=true at last check.
+- Governance: root AGENTS.md read; no AGENTS.md found in scripts/, tests/, .github/ or .github/workflows/. docs/agents/REPORT_TEMPLATE.md is absent; report follows AGENTS.md section 3.
+- Changes implemented:
+  - scraper.py: EUR parser returns only explicit EUR values and does not convert BGN; area parser accepts explicit clean-area/ЧЗП labels only; OLX runs only private pass; ALO keeps user_type=user and excludes known firm sellers while retaining unidentified sellers as unidentified; imot.bg maps fe_agkinds 0 to private and 2/4 to agency plus От_инвеститор=YES (one builder/investor group compatible with REMI's private/agency/unknown seller enum); bank and ЧСИ text variants are filtered; absence of .seller without a verified filter now yields unidentified rather than private.
+  - scraper.py and scripts/merge_scrape_partitions.py: deduplication is limited to same non-empty source URL or same positive price plus exact full description; phone/area/prefix matching removed; missing-price rows are not merged by description.
+  - tests/test_scraper_normalization_and_dedup.py: added 10 unit tests for EUR-only parsing, clean area, seller classification/exclusions and duplicate rules.
+  - .github/workflows/alo-parser-tests.yml: CI now discovers and runs all tests matching test_*.py.
+  - README.md and CONTEXT.md updated to reflect the rules and REMI-compatible seller mapping.
+- REMI compatibility check: REMI market import schema at commit 0ee854a474d8da20863903be9c36a35c41612b56 accepts seller_type private/agency/unknown. Builders/investors therefore remain agency in seller_type and are separately marked От_инвеститор=YES; no REMI code or database was changed.
+- Tests:
+  - Earlier intermediate workflow run 52005856177: unit-test job SUCCESS, but subsequent code changes mean this is not final-head verification.
+  - Final-head push workflow run 52006223672 for commit 00448d8ccfc5b30b03a5b642853d3528ca0be6f5: IN PROGRESS; unit-test job still at checkout step at last check. Do not treat as passed.
+  - ALO 17-category card-only live validation: NOT RUN to completion on final head; prior run was cancelled when newer commits superseded it.
+  - OLX live validation: NOT RUN.
+  - imot.bg live validation: NOT RUN.
+  - Production scraper, production workflow, and REMI sync: NOT RUN.
+- Environment limitations: GitHub remote file/API access only; no local worktree or portal credentials. No production data, secrets, or live scraper execution.
+- Explicitly not implemented in this bounded task: complete rollout of all fields from CANONICAL_NORMALIZATION_SCHEMA.md (raw observation storage, multiple area observations, VAT/price-period metadata and downstream CSV/REMI schema changes). This repair changes current parser behavior without expanding FINAL_COLUMNS.
+- Files changed: scraper.py; scripts/merge_scrape_partitions.py; tests/test_scraper_normalization_and_dedup.py; .github/workflows/alo-parser-tests.yml; README.md; CONTEXT.md; this report; docs/agents/ACTIVITY_LOG.md.
+- No new branch, main modification, merge, branch deletion, force push, production scrape, REMI sync, credential or secret change.
+- Status: PARTIAL — implementation and documentation committed to the existing branch; final-head CI and live source validation are still pending.
