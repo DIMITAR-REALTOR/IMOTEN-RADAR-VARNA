@@ -175,3 +175,16 @@
 - Explicitly out of scope: merge to `main`, branch deletion, force push, production workflows/data sync, secrets/environment changes.
 - At log entry creation: no branch synchronization or feature-branch merge had been performed; runtime tests NOT RUN.
 - Status: `IN PROGRESS`.
+
+
+## 2026-12-26 — Branch synchronization and integration result
+
+- Task ID: `IRV-BRANCH-SYNC-20261226-01`; report: `docs/agents/reports/20261226-190600-branch-sync-integration.md`.
+- PR #10 merged current `main` into `fix/alo-new-listing-layout`: `b16d37c8f091bf9a0089a63fd99c1de45a3c8b37`.
+- PR #11 merged current `main` into `fix/phone-capture-and-public-data`: `df8c69604658597835f1f73b01b666c21efca10d`.
+- PR #12 merged the synchronized phone branch into the synchronized ALO branch: `50800542f38c0e518506f475b32a651eac3992f0`; GitHub reported a clean merge.
+- ALO HEAD is now 49 commits ahead / 0 behind `main`; phone HEAD is 8 ahead / 0 behind `main`. `main` was not changed.
+- PR #9 remains open/Draft and is not merged. Neither branch has been deleted.
+- Automatic ALO parser validation runs `51995450203` and `51995446680` are queued for the integrated HEAD; test outcome pending.
+- No production scraper workflow, REMI sync, secrets/environment change, force push or branch deletion.
+- Status: `PARTIAL` — branch sync and integration complete; CI and post-merge code review pending.
