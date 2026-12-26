@@ -5,6 +5,7 @@ import pandas as pd
 from scraper import (
     IMOT_AGKIND_PASSES,
     IMOT_EXCLUDED_SELLER_RE,
+    classify_imot_seller,
     extract_sqm,
     to_eur,
 )
@@ -41,6 +42,11 @@ class NormalizationTests(unittest.TestCase):
     def test_imot_bank_and_bailiff_exclusion_patterns(self):
         for text in ("Банка ДСК", "банкова институция", "ЧСИ Иван Иванов", "Ч.С.И. Иван Иванов", "Частен съдебен изпълнител"):
             self.assertRegex(text, IMOT_EXCLUDED_SELLER_RE)
+
+    def test_imot_missing_seller_marker_is_not_assumed_private(self):
+        self.assertEqual(classify_imot_seller(False), "неидентифициран")
+        self.assertEqual(classify_imot_seller(True), "агенция")
+        self.assertEqual(classify_imot_seller(False, "частно лице"), "частно лице")
 
 
 class DeduplicationTests(unittest.TestCase):
