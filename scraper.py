@@ -17,6 +17,7 @@ from urllib.parse import urlencode
 from concurrent.futures import ThreadPoolExecutor
 from datetime import date
 from playwright.sync_api import sync_playwright, TimeoutError as PwTimeout
+from phone_blocklist import scrub_row
 from scraper_safety import (
     FINAL_COLUMNS,
     apply_manual_corrections,
@@ -69,7 +70,10 @@ IMOT_FETCH_FULL_DESC = os.environ.get("IMOT_FETCH_FULL_DESC", "0") == "1"
 HISTORY_DIR  = "data/history"
 BGN_TO_EUR   = 1.95583
 
-PHONE_RE  = re.compile(r'(?<!\d)(?:\+359[\s\-]?|0)\d(?:[\s\-]?\d){8}(?!\d)')
+PHONE_RE = re.compile(r'(?<!\d)(?:\+359|00359|359|0)[\s()./-]*(?:\d[\s()./-]*){8,9}(?!\d)')
+PHONE_CANDIDATE_RE = re.compile(r'(?<!\d)(?:\+|00)?(?:359|0)[\s()./-]*(?:\d[\s()./-]*){7,11}(?!\d)')
+PHONE_VALID_RE = re.compile(
+    r'(?<!\d)(?:(?:\+|00)?359[\s()./-]*(?:\(0\)[\s()./-]*)?|0)[2-9](?:[\s()./-]*\d){8}(?!\d)')
 URGENT_RE = re.compile(r'спешно|бързо|намалена\s+цена|веднага', re.I)
 
 PROPERTY_TYPES = {
@@ -238,14 +242,54 @@ def rand_sleep(a=1.2, b=3.0):
     time.sleep(random.uniform(a, b))
 
 
+def normalize_phone(raw: str) -> str | None:
+    text = (raw or "").replace("tel:", "").replace("TEL:", "")
+    text = re.sub(r"((?:\+|00)?359[\s()./-]*)\(0\)", r"\1", text)
+    digits = re.sub(r"\D", "", text)
+    if digits.startswith("00"):
+        digits = digits[2:]
+    if digits.startswith("359") and len(digits) == 12:
+        digits = "0" + digits[3:]
+    if len(digits) == 10 and digits[0] == "0" and digits[1] in "23456789":
+        return "+359" + digits[1:]
+    return None
+
+
 def clean_phone(raw: str) -> str:
-    return re.sub(r'[\s\-\(\)]', '', raw).replace("tel:", "")
+    normalized = normalize_phone(raw)
+    if normalized:
+        return normalized
+    return re.sub(r"[\s\-()./]", "", (raw or "")).replace("tel:", "")
+
+
+def extract_phone_data(text: str) -> dict[str, str]:
+    raw_values = []
+    normalized_values = []
+    needs_review = False
+    text = text or ""
+    valid = list(PHONE_VALID_RE.finditer(text))
+    # Invalid-looking candidates are searched only outside the valid numbers,
+    # so trailing text ("... 2 стаи") cannot swallow a real phone.
+    rest = PHONE_VALID_RE.sub(" | ", text)
+    for match in valid + list(PHONE_CANDIDATE_RE.finditer(rest)):
+        raw = match.group(0).strip()
+        if raw and raw not in raw_values:
+            raw_values.append(raw)
+        normalized = normalize_phone(raw)
+        if normalized:
+            if normalized not in normalized_values:
+                normalized_values.append(normalized)
+        else:
+            needs_review = True
+    return {
+        "normalized": " | ".join(normalized_values),
+        "raw": " | ".join(raw_values),
+        "needs_review": "YES" if needs_review else "",
+    }
 
 
 def extract_phones(text: str) -> str:
-    found = PHONE_RE.findall(text or "")
-    cleaned = list(dict.fromkeys(clean_phone(p) for p in found))
-    return " | ".join(cleaned)
+    return extract_phone_data(text)["normalized"]
 
 
 def clean_text(text: str, limit: int | None = None) -> str:
@@ -720,11 +764,29 @@ def save_debug_page(page, name: str):
         pass
 
 
-def reveal_phone(page) -> str:
-    before = page.inner_text("body")
-    phone = extract_phones(before)
-    if phone:
-        return phone
+SELLER_PHONE_SELECTORS = (
+    '[data-testid="seller-phone-number"]',
+    'a[href^="tel:"], [class*="phone"]',
+)
+
+
+def seller_phone_data(page) -> dict[str, str] | None:
+    """Phones from the seller's own element, most specific selector first."""
+    for selector in SELLER_PHONE_SELECTORS:
+        text = " | ".join(
+            f"{el.get_attribute('href') or ''} | {el.inner_text() or ''}"
+            for el in page.query_selector_all(selector)
+        )
+        data = extract_phone_data(text.replace("tel:", " "))
+        if data["normalized"]:
+            return data
+    return None
+
+
+def reveal_phone(page) -> dict[str, str]:
+    data = seller_phone_data(page)
+    if data:
+        return data
 
     click_first(page, [
         'button:has-text("Виж номера")',
@@ -758,15 +820,7 @@ def reveal_phone(page) -> str:
     ], timeout=2500)
     rand_sleep(1.5, 2.5)
 
-    phone_el = page.query_selector('[data-testid="seller-phone-number"], a[href^="tel:"]')
-    if phone_el:
-        href = phone_el.get_attribute("href") or ""
-        text = phone_el.inner_text() or ""
-        phone = extract_phones(f"{href} {text}")
-        if phone:
-            return phone
-
-    return extract_phones(page.inner_text("body"))
+    return seller_phone_data(page) or extract_phone_data(page.inner_text("body"))
 
 
 def is_private(text: str) -> bool:
@@ -1139,6 +1193,8 @@ def scrape_olx(context, report=None) -> list[dict]:
                             eur = to_eur(price_raw)
 
                             phone = ""
+                            phone_original = ""
+                            phone_needs_review = ""
                             sqm = None
                             desc_full = title
                             try:
@@ -1168,7 +1224,10 @@ def scrape_olx(context, report=None) -> list[dict]:
 
                                 # Телефон — само ако сме влезли в акаунт
                                 if olx_logged_in:
-                                    phone = reveal_phone(detail)
+                                    phone_data = reveal_phone(detail)
+                                    phone = phone_data["normalized"]
+                                    phone_original = phone_data["raw"]
+                                    phone_needs_review = phone_data["needs_review"]
 
                                 detail.close()
                             except Exception:
@@ -1189,6 +1248,8 @@ def scrape_olx(context, report=None) -> list[dict]:
                                 "ID_обява":   extract_id_from_url(link, "olx"),
                                 "Спешност":   is_urgent(desc_full),
                                 "Телефон":    phone,
+            "Телефон_оригинал": phone_original,
+            "Телефон_за_проверка": phone_needs_review,
                                 "Тип_имот":   detect_type(desc_full),
                                 "Тип_продавач": seller_label,
                                 "Тип_сделка": deal_label,
@@ -1366,6 +1427,8 @@ def scrape_alo(context, report=None) -> list[dict]:
 
                         # Отваряме детайл страница за телефон (и площ ако липсва)
                         phone = ""
+                        phone_original = ""
+                        phone_needs_review = ""
                         try:
                             detail = context.new_page()
                             detail.goto(link, wait_until="domcontentloaded", timeout=20000)
@@ -1375,7 +1438,10 @@ def scrape_alo(context, report=None) -> list[dict]:
                             if not sqm:
                                 sqm = extract_sqm(detail_text)
 
-                            phone = reveal_phone(detail)
+                            phone_data = reveal_phone(detail)
+                            phone = phone_data["normalized"]
+                            phone_original = phone_data["raw"]
+                            phone_needs_review = phone_data["needs_review"]
                             detail.close()
                         except Exception:
                             pass
@@ -1395,6 +1461,8 @@ def scrape_alo(context, report=None) -> list[dict]:
                             "ID_обява":   extract_id_from_url(link, "alo"),
                             "Спешност":   is_urgent(desc_full),
                             "Телефон":    phone,
+            "Телефон_оригинал": phone_original,
+            "Телефон_за_проверка": phone_needs_review,
                             "Тип_имот":   detect_type(f"{type_raw} {desc_full}"),
                             "Тип_продавач": seller_label,
                             "Тип_сделка": deal_label,
@@ -1539,12 +1607,15 @@ def _scrape_imot_pages(page, context, base_url: str, deal_label: str, pass_label
                 info_el = card.query_selector(".info")
                 info_text = info_el.inner_text().strip() if info_el else ""
 
-                phone = extract_phones(info_text)
+                phone_data = extract_phone_data(info_text)
+                phone = phone_data["normalized"]
+                phone_original = phone_data["raw"]
+                phone_needs_review = phone_data["needs_review"]
                 sqm = extract_sqm(f"{type_title} {info_text}")
                 ppm = round(eur / sqm, 2) if eur and sqm else None
 
                 # Описание без номера накрая (телефонът вече е отделна колона)
-                desc_clean = PHONE_RE.sub("", info_text)
+                desc_clean = PHONE_CANDIDATE_RE.sub("", info_text)
                 desc_clean = re.sub(r',?\s*тел\.:\s*$', "", desc_clean).strip(" ,")
                 full_desc = clean_text(strip_nav_junk(f"{type_title}, {loc} | {desc_clean}"), 800)
 
@@ -1617,6 +1688,8 @@ def _scrape_imot_pages(page, context, base_url: str, deal_label: str, pass_label
                     "ID_обява":   extract_id_from_url(link, "imot"),
                     "Спешност":   is_urgent(full_desc),
                     "Телефон":    phone,
+            "Телефон_оригинал": phone_original,
+            "Телефон_за_проверка": phone_needs_review,
                     "Тип_имот":   prop_type,
                     "Тип_продавач": seller_label,
                     "Тип_сделка": deal_label,
@@ -1711,6 +1784,7 @@ PHOTO_MAX_BYTES = 700_000  # предпазна мярка срещу подоз
 
 def checkpoint_listing(site: str, pass_name: str, row: dict) -> None:
     """Durably append each parsed listing so an interrupted pass keeps its data."""
+    scrub_row(row)  # in place: the same dict goes into the CSV
     site_dir = os.path.join(CHECKPOINT_DIR, site.replace(".", "_"))
     os.makedirs(site_dir, exist_ok=True)
     pass_slug = re.sub(r"[^A-Za-z0-9_-]+", "_", pass_name).strip("_")[:48] or "pass"
@@ -1904,7 +1978,8 @@ def main():
     # ── Обединяване и почистване ──
     COLS = ["Цена","Площ_квм","Цена_на_квм","Локация","Описание",
             "Линк","Снимка_URL","Дата_обява","Източник","ID_обява",
-            "Спешност","Телефон","Тип_имот","Тип_продавач",
+            "Спешност","Телефон","Телефон_оригинал","Телефон_за_проверка",
+            "Тип_имот","Тип_продавач",
             "Тип_сделка","Ново_строителство","От_инвеститор"]
 
     df = pd.DataFrame(all_rows, columns=COLS)
