@@ -139,7 +139,7 @@ class ScraperSafetyTests(unittest.TestCase):
             self.assertTrue(os.path.exists(photo))
             self.assertEqual(stats["deleted"], 0)
 
-    def test_photos_are_deleted_only_over_14_days_and_listings_remain(self):
+    def test_old_photos_are_never_deleted_automatically(self):
         with tempfile.TemporaryDirectory() as temp_dir:
             photos = os.path.join(temp_dir, "photos")
             history = os.path.join(temp_dir, "history")
@@ -158,8 +158,8 @@ class ScraperSafetyTests(unittest.TestCase):
                 writer.writerow(row)
             df = pd.DataFrame([{"ID_обява": "different", "Източник": "https://example.test/new"}])
             stats = cleanup_expired_photos(df, photos, history, True, [], 14, today)
-            self.assertFalse(os.path.exists(old))
-            self.assertEqual(stats["deleted"], 1)
+            self.assertTrue(os.path.exists(old))
+            self.assertEqual(stats["deleted"], 0)
 
     def test_manual_correction_is_saved_and_applied(self):
         with tempfile.TemporaryDirectory() as temp_dir:
