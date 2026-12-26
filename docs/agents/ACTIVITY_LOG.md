@@ -225,3 +225,17 @@
 - Live резултати: IN PROGRESS / NOT YET CONFIRMED. Отделен брояч за изключени банки/ЧСИ липсва в текущия report и не се представя като измерен.
 - Production scraper, merge, publish, archive, history, dashboard и REMI sync: NOT RUN. Няма промяна по production workflow, secrets или `main`.
 - Статус: `PARTIAL` — изолираният workflow е създаден и стартиран; финалните live резултати чакат завършване на двата job-а.
+
+
+## 2026-12-27 — OLX.bg и imot.bg isolated live validation — финални резултати
+
+- Task ID: `IRV-20261226-LIVE-OLX-IMOT`; отчет: `docs/agents/reports/20261226-223200-olx-imot-isolated-live-validation.md`.
+- GitHub Actions run `52018934107`: двата job-а са `SUCCESS`; OLX job `160838466016`, imot.bg job `160838465619`.
+- OLX: 2 страници, 82 обяви (42 продажби/42 наеми), 82 частни лица, 82 EUR цени, 3 clean-area стойности, 0 parse errors, 0 timeouts; phone extraction OFF.
+- imot.bg: 5 страници отчетени общо, 197 обяви, 41 частни лица, 152 агенции, 4 неидентифицирани, 190 EUR цени, 0 clean-area стойности, 81 builder/investor YES markers, 0 parse errors, 0 timeouts; трите seller filter pass-а са потвърдени; detail pages/phone extraction OFF.
+- Ограничение: по една резултатна страница на pass; това е live smoke test, не пълен scrape и не ground-truth проверка.
+- Критични резултати за follow-up: clean area е 3/82 при OLX и 0/197 при imot.bg; 7 imot.bg записа нямат намерена EUR цена. Не се заключава, че полетата липсват в източника — необходима е проверка на етикетите/селекторите.
+- Броячът за изключени банки/ЧСИ не е инструментирован; количественото изключване не е потвърдено от summary.
+- Не са качвани listing CSV/checkpoints и не са извършвани production scrape, merge, publish, archive, history write, dashboard update или REMI sync.
+- `main` не е променян; PR #9 остава Open/Draft/not merged.
+- Статус: `COMPLETED — technical smoke test passed; parser correctness partially unverified`.
