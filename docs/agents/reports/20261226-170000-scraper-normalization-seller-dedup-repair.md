@@ -26,8 +26,7 @@
 - REMI compatibility check: REMI market import schema at commit 0ee854a474d8da20863903be9c36a35c41612b56 accepts seller_type private/agency/unknown. Builders/investors therefore remain agency in seller_type and are separately marked От_инвеститор=YES; no REMI code or database was changed.
 - Tests:
   - Earlier intermediate workflow run 52005856177: unit-test job SUCCESS, but subsequent code changes mean this is not final-head verification.
-  - Final-head push workflow run 52006223672 for commit 00448d8ccfc5b30b03a5b642853d3528ca0be6f5: IN PROGRESS; unit-test job still at checkout step at last check. Do not treat as passed.
-  - ALO 17-category card-only live validation: NOT RUN to completion on final head; prior run was cancelled when newer commits superseded it.
+  - Final-head push workflow run 52006223672 for commit 00448d8ccfc5b30b03a5b642853d3528ca0be6f5: unit-test job SUCCESS (all tests matching tests/test_*.py); ALO 17-category card-only validation job IN PROGRESS at checkout on last check.
   - OLX live validation: NOT RUN.
   - imot.bg live validation: NOT RUN.
   - Production scraper, production workflow, and REMI sync: NOT RUN.
@@ -35,4 +34,4 @@
 - Explicitly not implemented in this bounded task: complete rollout of all fields from CANONICAL_NORMALIZATION_SCHEMA.md (raw observation storage, multiple area observations, VAT/price-period metadata and downstream CSV/REMI schema changes). This repair changes current parser behavior without expanding FINAL_COLUMNS.
 - Files changed: scraper.py; scripts/merge_scrape_partitions.py; tests/test_scraper_normalization_and_dedup.py; .github/workflows/alo-parser-tests.yml; README.md; CONTEXT.md; this report; docs/agents/ACTIVITY_LOG.md.
 - No new branch, main modification, merge, branch deletion, force push, production scrape, REMI sync, credential or secret change.
-- Status: PARTIAL — implementation and documentation committed to the existing branch; final-head CI and live source validation are still pending.
+- Status: PARTIAL — implementation and documentation committed; final-head unit tests passed; ALO live card-only validation and other live/production checks remain pending or NOT RUN.
