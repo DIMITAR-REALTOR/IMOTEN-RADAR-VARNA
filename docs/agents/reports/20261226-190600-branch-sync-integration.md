@@ -58,3 +58,28 @@ OUT OF SCOPE:
 
 ## 7. Status
 IN PROGRESS. No feature branch has yet been synchronized or merged. No main merge or branch deletion has been performed.
+
+
+## 8. Execution results — 2026-12-26
+
+- PR #10 merged: current `main` into `fix/alo-new-listing-layout`; merge commit `b16d37c8f091bf9a0089a63fd99c1de45a3c8b37`.
+- PR #11 merged: current `main` into `fix/phone-capture-and-public-data`; merge commit `df8c69604658597835f1f73b01b666c21efca10d`.
+- PR #12 merged: synchronized phone branch into synchronized ALO branch; merge commit `50800542f38c0e518506f475b32a651eac3992f0`.
+- All three PR merges reported successful. PR #12 reported `mergeable=true`, `mergeable_state=clean`; no merge conflict was reported by GitHub.
+- Final ALO branch HEAD: `50800542f38c0e518506f475b32a651eac3992f0`.
+- Final phone branch HEAD: `df8c69604658597835f1f73b01b666c21efca10d`.
+- `main` remains unchanged at `0974da6ecd3ca19457cffebac9897fd670758f14`.
+- Post-merge comparison: ALO is 49 commits ahead / 0 behind main; phone is 8 commits ahead / 0 behind main.
+- PR #9 remains open and Draft, not merged; it now points to ALO HEAD `50800542f38c0e518506f475b32a651eac3992f0`.
+- No branch was deleted. No force push, production scraper workflow, production data sync, secrets/environment change or main merge was performed.
+- GitHub Actions automatically queued ALO parser validation runs `51995450203` and `51995446680` for the integrated HEAD. At report update, both were queued; results pending. Earlier runs `51995403933` and `51995338860` were cancelled as newer commits superseded them.
+- Runtime tests: PENDING in GitHub Actions; no passing result claimed.
+- Local merge-tree/worktree inspection: NOT AVAILABLE through the GitHub connector. GitHub reported the PR merge as clean.
+
+## 9. Remaining work
+- Inspect the automatic Actions runs and record actual results.
+- Review the integrated code and the outstanding differences before proceeding with parser/normalization settings.
+- Do not merge PR #9 into main or delete the phone branch until separately approved and all checks are complete.
+
+## 10. Current status
+PARTIAL — both branches synchronized with main and the phone branch integrated into ALO. CI validation is pending; code-level integration review and remaining settings are not yet completed.
