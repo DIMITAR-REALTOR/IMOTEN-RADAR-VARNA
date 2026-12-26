@@ -1,0 +1,254 @@
+name: OLX and imot.bg isolated live validation
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: olx-imot-isolated-live-validation-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  olx-live-validation:
+    name: OLX.bg — private listings, one page per deal
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - name: Checkout approved branch
+        uses: actions/checkout@v7
+
+      - name: Set up Python
+        uses: actions/setup-python@v7
+        with:
+          python-version: "3.11"
+          cache: pip
+
+      - name: Install dependencies and Chromium
+        run: |
+          python -m pip install -r requirements.txt
+          python -m playwright install --with-deps chromium
+
+      - name: Run isolated OLX staging scrape
+        env:
+          SCRAPE_ALO: "0"
+          SCRAPE_IMOT: "0"
+          SCRAPE_OLX: "1"
+          SCRAPE_STAGING_ONLY: "1"
+          SCRAPE_STAGE_OUTPUT: data/staging/olx-validation.csv
+          SCRAPE_REPORT_PATH: data/staging/olx-validation-report.json
+          SCRAPE_CHECKPOINT_DIR: data/staging/olx-validation-checkpoints
+          MAX_PAGES: "1"
+          MAX_OLX_PAGES: "1"
+          MAX_OLX_PRIVATE_PAGES: "1"
+          MAX_OLX_PRIVATE_RENT_PAGES: "1"
+          MAX_OLX_AGENCY_PAGES: "0"
+          MAX_ALO_PAGES: "0"
+          MAX_IMOT_PAGES: "0"
+          MIN_LISTINGS: "1"
+          OLX_FETCH_PHONES: "0"
+          IMOT_FETCH_FULL_DESC: "0"
+          PYTHONUNBUFFERED: "1"
+        run: python -u scraper.py
+
+      - name: Build sanitized OLX summary
+        if: always()
+        run: |
+          python - <<'PY'
+          import csv
+          import json
+          from collections import Counter
+          from pathlib import Path
+
+          report_path = Path("data/staging/olx-validation-report.json")
+          csv_path = Path("data/staging/olx-validation.csv")
+          output = Path("validation-summary.json")
+          if not report_path.exists() or not csv_path.exists():
+              raise SystemExit("OLX validation did not produce both staging report and CSV.")
+
+          report = json.loads(report_path.read_text(encoding="utf-8"))
+          with csv_path.open(encoding="utf-8-sig", newline="") as handle:
+              rows = list(csv.DictReader(handle))
+          site = report.get("sites", {}).get("olx.bg", {})
+          passes = site.get("passes", {})
+          summary = {
+              "source": "olx.bg",
+              "scope": "Varna; private stream only; one result page per sale/rent pass",
+              "status": site.get("status"),
+              "pages": int(site.get("pages", 0)),
+              "listings": len(rows),
+              "seller_classifications": dict(Counter(
+                  (row.get("Тип_продавач") or "").strip() or "празно" for row in rows
+              )),
+              "eur_prices_found": sum(bool((row.get("Цена") or "").strip()) for row in rows),
+              "clean_area_values_found": sum(bool((row.get("Площ_квм") or "").strip()) for row in rows),
+              "parse_errors": int(site.get("parse_errors", 0)),
+              "timeouts": int(site.get("timeouts", 0)),
+              "page_limit_reached": bool(site.get("limit_reached", False)),
+              "phone_extraction_enabled": False,
+              "passes": {
+                  name: {
+                      "pages": int(item.get("pages", 0)),
+                      "listings": int(item.get("listings", 0)),
+                      "parse_errors": int(item.get("parse_errors", 0)),
+                      "timeouts": int(item.get("timeouts", 0)),
+                      "limit_reached": bool(item.get("limit_reached", False)),
+                      "stop_reason": item.get("stop_reason", ""),
+                  }
+                  for name, item in passes.items()
+              },
+          }
+          output.write_text(json.dumps(summary, ensure_ascii=False, indent=2), encoding="utf-8")
+          print(json.dumps(summary, ensure_ascii=False, indent=2))
+          if not rows or site.get("status") in {"грешка", "timeout", "неуспешен"}:
+              raise SystemExit("OLX live validation failed: no parsed listings or source error.")
+          if summary["parse_errors"] or summary["timeouts"]:
+              raise SystemExit("OLX live validation has parser errors or timeouts.")
+          if any(value != "частно лице" for value in summary["seller_classifications"]):
+              raise SystemExit("OLX private-stream seller classification is not consistently private.")
+          PY
+
+      - name: Publish sanitized OLX summary
+        if: always() && hashFiles('validation-summary.json') != ''
+        run: cat validation-summary.json >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload sanitized OLX summary only
+        if: always()
+        uses: actions/upload-artifact@v6
+        with:
+          name: olx-live-validation-summary
+          path: validation-summary.json
+          if-no-files-found: ignore
+          retention-days: 7
+
+  imot-live-validation:
+    name: imot.bg — private and builder/investor filters, one page per pass
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Checkout approved branch
+        uses: actions/checkout@v7
+
+      - name: Set up Python
+        uses: actions/setup-python@v7
+        with:
+          python-version: "3.11"
+          cache: pip
+
+      - name: Install dependencies and Chromium
+        run: |
+          python -m pip install -r requirements.txt
+          python -m playwright install --with-deps chromium
+
+      - name: Require existing imot.bg login secrets
+        env:
+          IMOT_EMAIL: ${{ secrets.IMOT_EMAIL }}
+          IMOT_PASSWORD: ${{ secrets.IMOT_PASSWORD }}
+        run: |
+          test -n "$IMOT_EMAIL" || { echo "::error::Missing IMOT_EMAIL repository secret."; exit 1; }
+          test -n "$IMOT_PASSWORD" || { echo "::error::Missing IMOT_PASSWORD repository secret."; exit 1; }
+
+      - name: Run isolated imot.bg staging scrape
+        env:
+          IMOT_EMAIL: ${{ secrets.IMOT_EMAIL }}
+          IMOT_PASSWORD: ${{ secrets.IMOT_PASSWORD }}
+          SCRAPE_ALO: "0"
+          SCRAPE_IMOT: "1"
+          SCRAPE_OLX: "0"
+          SCRAPE_STAGING_ONLY: "1"
+          SCRAPE_STAGE_OUTPUT: data/staging/imot-validation.csv
+          SCRAPE_REPORT_PATH: data/staging/imot-validation-report.json
+          SCRAPE_CHECKPOINT_DIR: data/staging/imot-validation-checkpoints
+          MAX_PAGES: "1"
+          MAX_OLX_PAGES: "0"
+          MAX_OLX_PRIVATE_PAGES: "0"
+          MAX_OLX_PRIVATE_RENT_PAGES: "0"
+          MAX_OLX_AGENCY_PAGES: "0"
+          MAX_ALO_PAGES: "0"
+          MAX_IMOT_PAGES: "1"
+          MIN_LISTINGS: "1"
+          OLX_FETCH_PHONES: "0"
+          IMOT_FETCH_FULL_DESC: "0"
+          PYTHONUNBUFFERED: "1"
+        run: python -u scraper.py
+
+      - name: Build sanitized imot.bg summary
+        if: always()
+        run: |
+          python - <<'PY'
+          import csv
+          import json
+          from collections import Counter
+          from pathlib import Path
+
+          report_path = Path("data/staging/imot-validation-report.json")
+          csv_path = Path("data/staging/imot-validation.csv")
+          output = Path("validation-summary.json")
+          if not report_path.exists() or not csv_path.exists():
+              raise SystemExit("imot.bg validation did not produce both staging report and CSV.")
+
+          report = json.loads(report_path.read_text(encoding="utf-8"))
+          with csv_path.open(encoding="utf-8-sig", newline="") as handle:
+              rows = list(csv.DictReader(handle))
+          site = report.get("sites", {}).get("imot.bg", {})
+          passes = site.get("passes", {})
+          seller_filter_passes = {
+              name: {
+                  "pages": int(item.get("pages", 0)),
+                  "listings": int(item.get("listings", 0)),
+                  "parse_errors": int(item.get("parse_errors", 0)),
+                  "timeouts": int(item.get("timeouts", 0)),
+                  "limit_reached": bool(item.get("limit_reached", False)),
+                  "stop_reason": item.get("stop_reason", ""),
+              }
+              for name, item in passes.items() if "fe_agkinds=" in name
+          }
+          summary = {
+              "source": "imot.bg",
+              "scope": "Varna; one result page per sale/rent pass; login required for seller filters",
+              "status": site.get("status"),
+              "pages": int(site.get("pages", 0)),
+              "listings": len(rows),
+              "seller_classifications": dict(Counter(
+                  (row.get("Тип_продавач") or "").strip() or "празно" for row in rows
+              )),
+              "eur_prices_found": sum(bool((row.get("Цена") or "").strip()) for row in rows),
+              "clean_area_values_found": sum(bool((row.get("Площ_квм") or "").strip()) for row in rows),
+              "investor_builder_flag_yes": sum(
+                  (row.get("От_инвеститор") or "").strip().upper() == "YES" for row in rows
+              ),
+              "seller_filter_passes": seller_filter_passes,
+              "seller_filters_confirmed": all(
+                  any(f"fe_agkinds={value}" in name for name in seller_filter_passes)
+                  for value in ("0", "2", "4")
+              ),
+              "parse_errors": int(site.get("parse_errors", 0)),
+              "timeouts": int(site.get("timeouts", 0)),
+              "page_limit_reached": bool(site.get("limit_reached", False)),
+              "detail_page_fetch_enabled": False,
+              "phone_reveal_enabled": False,
+              "bank_bailiff_exclusion_counter": "not instrumented; count cannot be verified from current report",
+          }
+          output.write_text(json.dumps(summary, ensure_ascii=False, indent=2), encoding="utf-8")
+          print(json.dumps(summary, ensure_ascii=False, indent=2))
+          if not rows or site.get("status") in {"грешка", "timeout", "неуспешен"}:
+              raise SystemExit("imot.bg live validation failed: no parsed listings or source error.")
+          if summary["parse_errors"] or summary["timeouts"]:
+              raise SystemExit("imot.bg live validation has parser errors or timeouts.")
+          if not summary["seller_filters_confirmed"]:
+              raise SystemExit("imot.bg login/seller-filter passes were not all observed.")
+          PY
+
+      - name: Publish sanitized imot.bg summary
+        if: always() && hashFiles('validation-summary.json') != ''
+        run: cat validation-summary.json >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload sanitized imot.bg summary only
+        if: always()
+        uses: actions/upload-artifact@v6
+        with:
+          name: imot-live-validation-summary
+          path: validation-summary.json
+          if-no-files-found: ignore
+          retention-days: 7
