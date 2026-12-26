@@ -1,6 +1,11 @@
 name: OLX and imot.bg isolated live validation
 
 on:
+  push:
+    branches:
+      - fix/alo-new-listing-layout
+    paths:
+      - .github/workflows/olx-imot-isolated-live-validation.yml
   workflow_dispatch:
 
 permissions:
