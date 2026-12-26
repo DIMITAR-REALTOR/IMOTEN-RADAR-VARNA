@@ -3,58 +3,72 @@
 - Task ID: IRV-20261226-LIVE-OLX-IMOT
 - Заявена идентичност на агент/инструмент: ChatGPT чрез GitHub connector
 - Начало (UTC): 2026-12-26T22:32:00Z
-- Край (UTC): IN PROGRESS
+- Край (UTC): IN PROGRESS — workflow run е активен
 - Repository: DIMITAR-REALTOR/IMOTEN-RADAR-VARNA
 - Branch: `fix/alo-new-listing-layout`
 - Начален commit: `9853531cea096f69973f5bbdbda39727548fd391`
-- PR: #9 — https://github.com/DIMITAR-REALTOR/IMOTEN-RADAR-VARNA/pull/9
-- Main при старта: `0974da6ecd3ca19457cffebac9897fd670758f14`
+- Текущ commit при последната проверка: `f355fa6e12e7d02b6b3b55ec967abbc162751377`
+- Междинни commits: `b2116b2ab027efb3d70e73f157fc6173971d1b01` (начален отчет), `b8c38d8a0bc6668cee2e1bd5b908f64d545a3c9c` (workflow), `f355fa6e12e7d02b6b3b55ec967abbc162751377` (еднократен push trigger)
+- PR: #9 — https://github.com/DIMITAR-REALTOR/IMOTEN-RADAR-VARNA/pull/9 (Open/Draft, not merged)
+- Main при старта и последната проверка: `0974da6ecd3ca19457cffebac9897fd670758f14` (не е променян)
+- Live workflow run: [52018934107](https://github.com/DIMITAR-REALTOR/IMOTEN-RADAR-VARNA/actions/runs/52018934107)
 
 ## Задача и бизнес цел
 
-Да се добави отделен ръчно стартиран GitHub Actions workflow за реални, ограничени проверки на OLX.bg и imot.bg. Целта е да се провери текущото поведение на парсерите спрямо live резултатните страници и реалните обяви, без да се задейства производственият поток.
+Добавяне и изпълнение на отделна ограничена live проверка за OLX.bg и imot.bg спрямо реалните резултатни страници и обяви, без задействане на производствения поток.
 
 ## Първоначално състояние и ограничения
 
 - Прочетени: `AGENTS.md`, `CONTEXT.md`, `README.md`, `scraper.py`, `scraper_safety.py`, съществуващите workflow-и и предходните записи в `docs/agents/ACTIVITY_LOG.md`.
-- `docs/agents/REPORT_TEMPLATE.md` не съществува (GitHub API 404); използва се задължителната структура от `AGENTS.md`.
-- Съществуващият `.github/workflows/scraper.yml` включва последващи merge/publish/archive/sync jobs и не е подходящ за live тест.
-- Съществуващият scraper поддържа `SCRAPE_STAGING_ONLY=1`: записва само временен staging CSV и диагностичен report, след което излиза преди production CSV, history, снимки и dashboard.
-- OLX има отделен private pass; телефонното извличане може да бъде изключено с `OLX_FETCH_PHONES=0`.
-- imot.bg извлича от резултатните страници; `IMOT_FETCH_FULL_DESC=0` предотвратява detail-page обход. Филтрите `fe_agkinds` за частни лица и строители/инвеститори се изпълняват само при успешен login.
-- Началният commit/branch и PR #9 са проверени през GitHub API. PR #9 е Open/Draft; main не се променя.
-- Разрешен обхват: нов изолиран workflow и неговите отчети. Забранени странични ефекти: production CSV/history/photos/dashboard, архивиране, merge, publish, REMI sync и промяна на production workflow.
+- `docs/agents/REPORT_TEMPLATE.md` не съществува (GitHub API 404); използвана е задължителната структура от `AGENTS.md`.
+- Съществуващият `.github/workflows/scraper.yml` включва merge/publish/archive/sync jobs и не е стартиран.
+- Scraper `SCRAPE_STAGING_ONLY=1` записва временен CSV и диагностичен report и излиза преди production CSV, history, снимки и dashboard.
+- OLX private pass може да се ограничи до една страница за продажба и една за наем; `OLX_FETCH_PHONES=0`.
+- imot.bg може да се ограничи до една страница за всеки pass; `IMOT_FETCH_FULL_DESC=0` предотвратява detail-page обход. `fe_agkinds` seller филтрите изискват успешен login.
+- PR #9 е Open/Draft; main не се променя.
 
-## Планиран обхват
+## Реализиран обхват
 
-1. Нов workflow само с `workflow_dispatch`, без push/PR/cron trigger.
-2. Два независими job-а: OLX.bg и imot.bg, по една резултатна страница на pass.
-3. Използване на `SCRAPE_STAGING_ONLY=1`, временни пътища в runner workspace, без качване на CSV/checkpoint-и.
-4. OLX: само private pass, `OLX_FETCH_PHONES=0`.
-5. imot.bg: login чрез вече конфигуриран GitHub Secret, ако е наличен; `IMOT_FETCH_FULL_DESC=0`; без detail-page извличане.
-6. Артефактът съдържа само агрегирани броячи и статуса на pass-овете — без обяви, URL адреси, описания, телефони, credentials или cookies.
-7. Добавяне на този отчет и append-only запис в Activity Log.
+Създаден е `.github/workflows/olx-imot-isolated-live-validation.yml` със:
+1. Два независими job-а — OLX.bg и imot.bg.
+2. Единствен първоначален автоматичен trigger — push към одобрения branch при промяна на този workflow; наличен е и `workflow_dispatch` за бъдеща употреба, когато workflow файлът е в default branch.
+3. OLX: само private pass; една страница за продажба и една за наем; изключено извличане на телефони.
+4. imot.bg: една страница за всеки pass; изисква вече съществуващите secrets `IMOT_EMAIL` и `IMOT_PASSWORD`; detail pages и телефонно извличане не се включват.
+5. И двата job-а използват `SCRAPE_STAGING_ONLY=1`, отделни временни output/report/checkpoint пътища, `MIN_LISTINGS=1` и не стартират merge/build/archive/publish/history/REMI sync.
+6. CSV и checkpoint файловете не се качват като artifacts. Качва се само агрегирано резюме без обяви, URL-и, описания, телефони или credentials.
+7. Добавени са проверки за нулеви резултати, source errors, parse errors/timeouts, OLX seller labels и наличие на трите imot.bg `fe_agkinds` pass-а.
 
-## Проверки и резултати
+## Променени файлове
 
-- Статичен преглед на workflow/script пътя: IMPLEMENTED? NOT YET.
-- Нов изолиран workflow: PLANNED.
-- Unit tests: NOT RUN.
-- OLX live validation: NOT RUN — workflow още не е създаден/стартиран.
-- imot.bg live validation: NOT RUN — workflow още не е създаден/стартиран.
+- `.github/workflows/olx-imot-isolated-live-validation.yml` — нов изолиран workflow.
+- `docs/agents/reports/20261226-223200-olx-imot-isolated-live-validation.md` — този отчет.
+- `docs/agents/ACTIVITY_LOG.md` — append-only записът се добавя след тази актуализация.
+
+## Проверки и текущи резултати
+
+- Статичен преглед на workflow/script пътя: извършен; потвърден staging-only изход преди production CSV/history/photo/dashboard операции.
+- GitHub Actions разпознава новия workflow и стартира run `52018934107` с event `push`, head `f355fa6e12e7d02b6b3b55ec967abbc162751377`.
+- Последна проверка на jobs: OLX job `160838466016` — `in_progress`; imot.bg job `160838465619` — `queued`.
+- OLX live validation: IN PROGRESS; резултатите още не са налични.
+- imot.bg live validation: QUEUED; резултатите още не са налични.
+- Unit tests за новия workflow: NOT RUN отделно; GitHub Actions ще валидира YAML/steps при изпълнение. Съществуващият ALO unit-test workflow е отделен.
 - Production scrape / merge / publish / archive / REMI sync: NOT RUN; извън обхвата.
 
 ## Рискове и неизвестни
 
-- Достъпът до imot.bg може да бъде отказан или да покаже CAPTCHA/anti-bot защита; workflow не трябва да я заобикаля.
-- Ако GitHub Secrets `IMOT_EMAIL` / `IMOT_PASSWORD` липсват или login не успее, потвърждение на `fe_agkinds` seller филтрите няма да има.
-- Ограничението до една страница на pass означава извадкова проверка, не пълен обход или доказателство за всички категории.
-- Наличният GitHub connector не предоставя workflow-dispatch операция; след подготовката потребителят ще трябва да стартира workflow от GitHub Actions UI.
+- Достъпът до сайтовете може да бъде отказан или да покаже CAPTCHA/anti-bot защита; workflow не заобикаля такива ограничения.
+- Ако imot.bg login secrets липсват или login не успее, job-ът няма да потвърди трите `fe_agkinds` pass-а и ще се отчете като неуспешен.
+- Една страница на pass е извадкова проверка, не пълен обход на всички категории.
+- Текущият imot.bg report няма отделен брояч за изключени банки/ЧСИ; workflow изрично отбелязва това като неподлежащо на количествено потвърждение от наличния report, без да измисля брой.
+- Наличният GitHub connector няма workflow-dispatch операция; първоначалният run е стартиран чрез ограничен push trigger към същия branch.
 
-## Променени файлове
+## Странични ефекти и безопасност
 
-Засега е създаден само този начален отчет. Реалните промени и резултати ще се добавят след изпълнението.
+- Не са променяни `main`, production workflow, production CSV, history, снимки, dashboard, REMI код или данни.
+- Не са извършвани merge, archive, publish или sync.
+- Не са качвани CSV, checkpoints, listing URLs, описания, телефони, credentials или cookies.
+- Използват се само вече съществуващите GitHub Secrets за imot.bg login; secrets не са променяни.
 
 ## Финален статус
 
-IN PROGRESS
+IN PROGRESS — workflow е създаден и стартиран; двата live job-а трябва да приключат преди финален извод.
