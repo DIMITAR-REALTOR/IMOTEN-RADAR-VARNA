@@ -96,13 +96,19 @@ def merge_rows(frames):
         df["Източник"].map(site_from_link).map(SOURCE_PRIORITY).fillna(9)
     )
     df = df.sort_values("_source_priority", kind="stable")
-    df = df.drop_duplicates(subset=["Източник"], keep="first")
-    df["_description_exact"] = (
-        df["Описание"].fillna("").astype(str).str.strip()
-    )
-    df = df.drop_duplicates(
+    source_urls = df["Източник"].fillna("").astype(str).str.strip()
+    has_url = source_urls.ne("")
+    duplicate_url = pd.Series(False, index=df.index)
+    duplicate_url.loc[has_url] = source_urls.loc[has_url].duplicated(keep="first")
+    df = df.loc[~duplicate_url]
+
+    df["_description_exact"] = df["Описание"].fillna("").astype(str).str.strip()
+    valid_price = pd.to_numeric(df["Цена"], errors="coerce").gt(0)
+    duplicate_content = pd.Series(False, index=df.index)
+    duplicate_content.loc[valid_price] = df.loc[valid_price].duplicated(
         subset=["Цена", "_description_exact"], keep="first"
     )
+    df = df.loc[~duplicate_content]
     df = df.drop(columns=["_description_exact", "_source_priority"])
     # Телефонът е идентификатор на продавача, не на обявата.
 
