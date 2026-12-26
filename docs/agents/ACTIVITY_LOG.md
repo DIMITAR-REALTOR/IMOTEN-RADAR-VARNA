@@ -203,3 +203,12 @@
 - Full canonical schema rollout (raw observations, multiple area values, VAT/period metadata and downstream schema changes) remains outside this repair.
 - No new branch; `main` unchanged; PR #9 remains open/Draft/not merged. No production data or secrets changed.
 - Status: `PARTIAL` — code changes implemented on the existing branch; final-head CI and live validation pending.
+
+## 2026-12-26 — Scraper repair CI unit-test result
+
+- Task ID: `IRV-REPAIR-20261226-01`; report: `docs/agents/reports/20261226-170000-scraper-normalization-seller-dedup-repair.md`.
+- Final code/test commit `00448d8ccfc5b30b03a5b642853d3528ca0be6f5` was checked by GitHub Actions run `52006223672`.
+- Job `ALO parser unit tests` completed with `SUCCESS`; it ran `python -m unittest discover -s tests -p "test_*.py" -v`.
+- Dependent ALO 17-category card-only validation was `IN PROGRESS` at checkout at the time of this log update. It does not open listing detail pages or reveal phones.
+- OLX/imot.bg live checks, production scraper and REMI sync remain `NOT RUN`.
+- Status: `PARTIAL` — unit tests pass; live ALO validation and production checks remain outstanding.
