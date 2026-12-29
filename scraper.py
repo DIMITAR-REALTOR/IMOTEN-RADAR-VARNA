@@ -13,7 +13,6 @@ import sys
 import json
 import base64
 import requests
-from urllib.parse import urlencode
 from concurrent.futures import ThreadPoolExecutor
 from datetime import date
 from playwright.sync_api import sync_playwright, TimeoutError as PwTimeout
@@ -54,7 +53,6 @@ MAX_OLX_PRIVATE_PAGES = int(os.environ.get("MAX_OLX_PRIVATE_PAGES", str(MAX_OLX_
 MAX_OLX_PRIVATE_RENT_PAGES = int(os.environ.get(
     "MAX_OLX_PRIVATE_RENT_PAGES", str(MAX_OLX_PRIVATE_PAGES)
 ))
-MAX_OLX_AGENCY_PAGES = int(os.environ.get("MAX_OLX_AGENCY_PAGES", str(MAX_OLX_PAGES)))
 MAX_ALO_PAGES = int(os.environ.get("MAX_ALO_PAGES", str(MAX_PAGES)))
 MAX_IMOT_PAGES = int(os.environ.get("MAX_IMOT_PAGES", str(MAX_PAGES)))
 SCRAPE_ALO = os.environ.get("SCRAPE_ALO", "1") == "1"
@@ -722,161 +720,7 @@ OLX_DEAL_PASSES = [
     ("naemi", "наем"),
 ]
 
-OLX_MAX_PRICE_EUR = 100_000_000
-OLX_SAFE_RESULT_COUNT_PER_PART = 960
-
-
-def _iter_total_elements(obj):
-    """Yield every totalElements value found anywhere in a JSON structure."""
-    if isinstance(obj, dict):
-        for key, value in obj.items():
-            if key == "totalElements":
-                yield value
-            else:
-                yield from _iter_total_elements(value)
-    elif isinstance(obj, list):
-        for item in obj:
-            yield from _iter_total_elements(item)
-
-
-def olx_total_count(page) -> int | None:
-    """Read OLX's result total from window.__PRERENDERED_STATE__
-    totalElements, falling back to the visible-text regex.
-
-    When several totalElements values exist, prefer listing.listing.totalElements.
-    """
-    try:
-        content = page.content(timeout=5000)
-    except Exception:
-        content = ""
-    if content:
-        m = re.search(r'window\.__PRERENDERED_STATE__\s*=\s*(".*?");', content, re.S)
-        if m:
-            try:
-                decoded = json.loads(m.group(1))
-            except ValueError:
-                decoded = None
-            if isinstance(decoded, str):
-                try:
-                    state = json.loads(decoded)
-                except ValueError:
-                    state = None
-            else:
-                state = decoded
-            if isinstance(state, dict):
-                listing_block = state.get("listing")
-                inner = (
-                    listing_block.get("listing")
-                    if isinstance(listing_block, dict)
-                    else None
-                )
-                candidates = []
-                if isinstance(inner, dict) and "totalElements" in inner:
-                    candidates.append(inner["totalElements"])
-                candidates.extend(_iter_total_elements(state))
-                for value in candidates:
-                    try:
-                        return int(value)
-                    except (TypeError, ValueError):
-                        continue
-    try:
-        lines = page.locator("body").inner_text(timeout=5000).splitlines()[:35]
-    except Exception:
-        return None
-    number = r"([0-9][0-9\s\u00a0.,]*)"
-    patterns = (
-        re.compile(rf"(?:\d+\s*[-–]\s*\d+\s+)?(?:от|of)\s*{number}\s*(?:обяв\w*|резултат\w*|ads|results)?\s*$", re.I),
-        re.compile(rf"{number}\s+(?:обяви|обяви общо|резултата|резултати|ads|results)\b", re.I),
-    )
-    for line in lines:
-        for pattern in patterns:
-            match = pattern.search(line.strip())
-            if not match:
-                continue
-            digits = re.sub(r"\D", "", match.group(1))
-            if digits:
-                return int(digits)
-    return None
-
-
-def olx_price_url(base_url: str, price_range: tuple[int, int] | None) -> str:
-    if price_range is None:
-        return base_url
-    lower, upper = price_range
-    query = urlencode({
-        "search[filter_float_price:from]": lower,
-        "search[filter_float_price:to]": upper,
-    })
-    return f"{base_url}&{query}"
-
-
-def plan_olx_agency_price_ranges(page, base_url: str, page_limit: int):
-    """Probe OLX totals and recursively split only oversized agency searches."""
-    threshold = min(OLX_SAFE_RESULT_COUNT_PER_PART, max(1, int(page_limit * 40 * 0.8)))
-    try:
-        page.goto(base_url, wait_until="domcontentloaded", timeout=30000)
-        root_total = olx_total_count(page)
-        rand_sleep(0.5, 1)
-    except PwTimeout:
-        return [None], {"verified": False, "reason": "Не успях да прочета общия брой от OLX."}
-    if root_total is None:
-        return [None], {"verified": False, "reason": "OLX не показа разпознаваем общ брой обяви."}
-    if root_total <= threshold:
-        return [None], {
-            "verified": True,
-            "root_total": root_total,
-            "covered_total": root_total,
-            "parts": 1,
-            "reason": "Търсенето е под безопасния праг; ценово разделяне не е нужно.",
-        }
-
-    leaves = []
-    probes = 0
-    failed = []
-
-    def visit(lower: int, upper: int):
-        nonlocal probes
-        query_url = olx_price_url(base_url, (lower, upper))
-        try:
-            page.goto(query_url, wait_until="domcontentloaded", timeout=30000)
-            total = olx_total_count(page)
-            rand_sleep(0.5, 1)
-        except PwTimeout:
-            total = None
-        probes += 1
-        if total is None:
-            failed.append(f"OLX не показа брой за диапазона {lower}-{upper} EUR")
-            return
-        if total <= threshold:
-            leaves.append(((lower, upper), total))
-            return
-        if lower >= upper:
-            failed.append(f"Диапазонът {lower}-{upper} EUR остава над безопасния праг")
-            return
-        middle = (lower + upper) // 2
-        visit(lower, middle)
-        visit(middle + 1, upper)
-
-    visit(0, OLX_MAX_PRICE_EUR)
-    covered_total = sum(total for _, total in leaves)
-    gap_percent = abs(covered_total - root_total) / root_total * 100 if root_total else 0
-    verified = bool(leaves) and not failed and gap_percent <= 2
-    reason = "; ".join(failed)
-    if not reason and gap_percent > 2:
-        reason = (
-            f"Сборът на ценовите диапазони ({covered_total}) се различава от "
-            f"общия брой на OLX ({root_total}) с {gap_percent:.1f}% — възможни са "
-            "обяви без цена или припокриващи се/неподдържани филтри."
-        )
-    return [price_range for price_range, _ in leaves], {
-        "verified": verified,
-        "root_total": root_total,
-        "covered_total": covered_total,
-        "parts": len(leaves),
-        "probes": probes,
-        "gap_percent": round(gap_percent, 2),
-        "reason": reason,
-    }
+OLX_SELLER_PASSES = (("private", "частно лице"),)
 
 
 def scrape_olx(context, report=None) -> list[dict]:
@@ -967,23 +811,15 @@ def scrape_olx(context, report=None) -> list[dict]:
             print(f"  OLX login грешка: {e}")
             print(f"  OLX login debug: data/olx_login_debug.png и data/olx_login_debug.html")
 
-    # Обхождаме и двата вида продавачи — частни лица И агенции — за да могат
-    # да се анализират/сравняват после (преди агенционните обяви изобщо не се
-    # сваляха, филтърът беше на ниво URL). Всеки ред пази "Тип_продавач".
-    # Обхождаме и продажби, и наеми (по-рано само продажби) — "Тип_сделка".
-    SELLER_PASSES = [
-        ("private", "частно лице"),
-        ("business", "агенция"),
-    ]
-
+    # OLX се обхожда само през филтъра за частни лица.
+    # Агенционните обяви се събират единствено от imot.bg.
     for deal_path, deal_label in OLX_DEAL_PASSES:
-        for private_business_qs, seller_label in SELLER_PASSES:
-            if seller_label == "частно лице" and deal_label == "наем":
-                pass_page_limit = MAX_OLX_PRIVATE_RENT_PAGES
-            elif seller_label == "частно лице":
-                pass_page_limit = MAX_OLX_PRIVATE_PAGES
-            else:
-                pass_page_limit = MAX_OLX_AGENCY_PAGES
+        for private_business_qs, seller_label in OLX_SELLER_PASSES:
+            pass_page_limit = (
+                MAX_OLX_PRIVATE_RENT_PAGES
+                if deal_label == "наем"
+                else MAX_OLX_PRIVATE_PAGES
+            )
             if pass_page_limit < 1:
                 continue
             base_search_url = (
@@ -991,23 +827,9 @@ def scrape_olx(context, report=None) -> list[dict]:
                 f"?currency=EUR&search%5Bprivate_business%5D={private_business_qs}"
                 "&search%5Border%5D=created_at:desc"
             )
-            price_plan = [None]
-            coverage = {"verified": True}
-            if seller_label == "агенция":
-                price_plan, coverage = plan_olx_agency_price_ranges(
-                    page, base_search_url, pass_page_limit
-                )
-                if not coverage.get("verified"):
-                    print(f"  OLX/{deal_label}/агенция: диапазоните не са потвърдени: "
-                          f"{coverage.get('reason', 'неизвестна причина')}")
-
-            deal_rows_start = len(rows)
-            for part_index, price_range in enumerate(price_plan, start=1):
-                base_url = olx_price_url(base_search_url, price_range)
+            for part_index, price_range in enumerate((None,), start=1):
+                base_url = base_search_url
                 pass_name = f"{deal_label}/{seller_label}"
-                if price_range is not None:
-                    lower, upper = price_range
-                    pass_name += f"/цена-{lower}-{upper}"
                 if report is not None:
                     record_pass_start(report, "olx.bg", pass_name)
                 current_page = 1
@@ -1145,28 +967,6 @@ def scrape_olx(context, report=None) -> list[dict]:
                         break
                     current_page += 1
                     rand_sleep(2, 3)
-
-            if seller_label == "агенция":
-                identifiers = {
-                    str(row.get("ID_обява") or row.get("Източник") or "")
-                    for row in rows[deal_rows_start:]
-                }
-                identifiers.discard("")
-                coverage["observed_unique"] = len(identifiers)
-                root_total = coverage.get("root_total")
-                if root_total:
-                    observed_gap = abs(len(identifiers) - root_total) / root_total * 100
-                    coverage["observed_gap_percent"] = round(observed_gap, 2)
-                    coverage["verified"] = bool(coverage.get("verified")) and observed_gap <= 2
-                    if observed_gap > 2 and not coverage.get("reason"):
-                        coverage["reason"] = (
-                            f"Събрани са {len(identifiers)} уникални обяви при "
-                            f"обявени от OLX {root_total} ({observed_gap:.1f}% разлика)."
-                        )
-                if report is not None:
-                    report["sites"]["olx.bg"].setdefault("agency_coverage", {})[
-                        deal_label
-                    ] = coverage
 
     page.close()
     print(f"  OLX: {len(rows)} обяви")
