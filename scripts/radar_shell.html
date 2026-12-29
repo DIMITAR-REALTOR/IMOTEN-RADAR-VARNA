@@ -315,7 +315,7 @@
 
   <header>
     <div class="brand">
-      <div class="brand-lockup"><img class="remi-mark" src="https://raw.githubusercontent.com/DIMITAR-REALTOR/remi-ai-bg/main/src/assets/remi-mark.png" alt="REMI logo"><div><h1>REMI Property Radar</h1><div class="sub">VARNA · REAL ESTATE MARKET INTELLIGENCE</div></div></div>
+      <div class="brand-lockup"><img class="remi-mark" id="remi-mark" alt="REMI logo"><div><h1>REMI Property Radar</h1><div class="sub">VARNA · REAL ESTATE MARKET INTELLIGENCE</div></div></div>
     </div>
     <div class="badge">
       IMOT.BG · OLX · ALO.BG<br>
@@ -1256,6 +1256,7 @@ function syncUrlState(){
 restoreUrlState();
 
 const DASHBOARD_CONFIG=JSON.parse(document.getElementById('dashboard-config')?.textContent||'{}');
+const remiMark=document.getElementById('remi-mark');if(remiMark&&DASHBOARD_CONFIG.brand?.logo)remiMark.src=DASHBOARD_CONFIG.brand.logo;
 const DASHBOARD_STORAGE_KEY='remi-property-radar-dashboard-v1',DASHBOARD_DEFAULTS=DASHBOARD_CONFIG.defaultLayout||{};
 let dashboardPreferences={visiblePanels:[...(DASHBOARD_DEFAULTS.visiblePanels||[])],panelOrder:[...(DASHBOARD_DEFAULTS.panelOrder||[])],visibleStats:[...(DASHBOARD_DEFAULTS.visibleStats||[])],tableSort:DASHBOARD_DEFAULTS.tableSort||'recent'};
 try{const saved=JSON.parse(localStorage.getItem(DASHBOARD_STORAGE_KEY)||'null');if(saved&&saved.version===1)dashboardPreferences={...dashboardPreferences,...saved};}catch(e){}
