@@ -213,6 +213,14 @@ def fit_under_limit(raw, meta):
     """Намалява размера на raw-data, докато цялата страница се събере под MAX_BYTES."""
     with open(SHELL_PATH, encoding="utf-8") as fh:
         shell = fh.read()
+    dashboard_config_path = os.path.join(ROOT, "data", "radar_dashboard_config.json")
+    with open(dashboard_config_path, encoding="utf-8") as fh:
+        dashboard_config = json.load(fh)
+    shell = shell.replace(
+        "__DASHBOARD_CONFIG_JSON__",
+        json.dumps(dashboard_config, ensure_ascii=False, separators=(",", ":")),
+        1,
+    )
     placeholders = [
         "__RAW_DATA_JSON__",
         "__META_DATA_JSON__",
