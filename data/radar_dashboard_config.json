@@ -1,0 +1,149 @@
+{
+  "version": 1,
+  "brand": {
+    "name": "REMI Property Radar",
+    "location": "Varna",
+    "logo": "https://raw.githubusercontent.com/DIMITAR-REALTOR/remi-ai-bg/main/src/assets/remi-mark.png",
+    "palette": {
+      "navy": "#0F2847",
+      "gold": "#D4AF37",
+      "platinum": "#B8B8B8"
+    },
+    "fonts": {
+      "heading": "Montserrat",
+      "body": "Roboto"
+    }
+  },
+  "panels": [
+    {
+      "id": "overview",
+      "label": "Пазарен обзор"
+    },
+    {
+      "id": "quick_stats",
+      "label": "Основни показатели"
+    },
+    {
+      "id": "market_analysis",
+      "label": "История и ценова графика"
+    },
+    {
+      "id": "price_breakdown",
+      "label": "Цени по тип и квартал"
+    },
+    {
+      "id": "long_market",
+      "label": "Най-дълго на пазара"
+    },
+    {
+      "id": "district_matrix",
+      "label": "Матрица квартал × стаи"
+    },
+    {
+      "id": "seller_comparison",
+      "label": "Частни лица и агенции"
+    },
+    {
+      "id": "opportunity_signals",
+      "label": "Възможности и ценови сигнали"
+    },
+    {
+      "id": "district_liquidity",
+      "label": "Сравнение и ликвидност по квартали"
+    }
+  ],
+  "stats": [
+    {
+      "id": "overview_median_ppm",
+      "label": "Медианна цена €/м²"
+    },
+    {
+      "id": "overview_month_change",
+      "label": "Месечна промяна"
+    },
+    {
+      "id": "overview_active",
+      "label": "Активни обяви"
+    },
+    {
+      "id": "overview_reduced",
+      "label": "Намалени обяви"
+    },
+    {
+      "id": "overview_market_days",
+      "label": "Медианен престой"
+    },
+    {
+      "id": "quick_unique",
+      "label": "Уникални обяви"
+    },
+    {
+      "id": "quick_pool",
+      "label": "Продажби / наеми"
+    },
+    {
+      "id": "quick_active",
+      "label": "Активни сега"
+    },
+    {
+      "id": "quick_inactive",
+      "label": "Неактивни в последния обход"
+    },
+    {
+      "id": "quick_phone",
+      "label": "С телефон"
+    },
+    {
+      "id": "quick_reduced",
+      "label": "С намалена цена"
+    },
+    {
+      "id": "quick_agency",
+      "label": "Активни от агенции"
+    },
+    {
+      "id": "quick_private",
+      "label": "Активни от частни лица"
+    }
+  ],
+  "defaultLayout": {
+    "visiblePanels": [
+      "overview",
+      "quick_stats",
+      "market_analysis",
+      "price_breakdown",
+      "long_market",
+      "district_matrix",
+      "seller_comparison",
+      "opportunity_signals",
+      "district_liquidity"
+    ],
+    "panelOrder": [
+      "overview",
+      "quick_stats",
+      "market_analysis",
+      "price_breakdown",
+      "long_market",
+      "district_matrix",
+      "seller_comparison",
+      "opportunity_signals",
+      "district_liquidity"
+    ],
+    "visibleStats": [
+      "overview_median_ppm",
+      "overview_month_change",
+      "overview_active",
+      "overview_reduced",
+      "overview_market_days",
+      "quick_unique",
+      "quick_pool",
+      "quick_active",
+      "quick_inactive",
+      "quick_phone",
+      "quick_reduced",
+      "quick_agency",
+      "quick_private"
+    ],
+    "tableSort": "recent"
+  }
+}
