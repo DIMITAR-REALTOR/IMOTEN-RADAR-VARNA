@@ -144,6 +144,7 @@
       "quick_agency",
       "quick_private"
     ],
-    "tableSort": "recent"
+    "tableSort": "recent",
+    "tableDirection": 1
   }
 }
