@@ -1010,7 +1010,8 @@ function renderInsights(filtered){
   });
   // Рейтингът е отделен от таблицата и не променя нейни редове, тагове или сортиране.
   const comparableGroups = new Map();
-  active.filter(r=>r.ppm!=null && r.sqm>0 && r.loc).forEach(r=>{
+  const [opPpmMin,opPpmMax] = ppmRange();
+  active.filter(r=>r.ppm!=null && r.ppm>=opPpmMin && r.ppm<=opPpmMax && r.sqm>0 && r.loc).forEach(r=>{
     const type=r.tip==='апартамент'?(r.tip_fine||r.tip):r.tip;
     const key=`${r.rent?'rent':'sale'}|${r.loc}|${type}`;
     if(!comparableGroups.has(key)) comparableGroups.set(key,[]);
@@ -1020,10 +1021,10 @@ function renderInsights(filtered){
     let score=0; const reasons=[];
     if(sellerCategory(r.seller)==='private'){score+=5;reasons.push('собственик +5');}
     if(r.urgent){score+=3;reasons.push('спешност +3');}
-    if(r.reductionCount>0){score+=2;reasons.push('намаление +2');}
+    if(r.drop && r.drop.pct<=-3){score+=2;reasons.push('намаление поне 3% +2');}
     if(r.marketDays>45){score+=2;reasons.push('над 45 дни +2');}
     let compMedian=null,compCount=0,underPct=null,estimatedGap=null;
-    if(r.ppm!=null&&r.sqm>0&&r.loc){
+    if(r.ppm!=null&&r.ppm>=opPpmMin&&r.ppm<=opPpmMax&&r.sqm>0&&r.loc){
       const type=r.tip==='апартамент'?(r.tip_fine||r.tip):r.tip;
       const key=`${r.rent?'rent':'sale'}|${r.loc}|${type}`;
       const peers=(comparableGroups.get(key)||[]).filter(other=>other.link!==r.link&&other.ppm!=null&&other.sqm>0&&other.sqm>=r.sqm*.8&&other.sqm<=r.sqm*1.2);
