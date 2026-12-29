@@ -827,146 +827,144 @@ def scrape_olx(context, report=None) -> list[dict]:
                 f"?currency=EUR&search%5Bprivate_business%5D={private_business_qs}"
                 "&search%5Border%5D=created_at:desc"
             )
-            for part_index, price_range in enumerate((None,), start=1):
-                base_url = base_search_url
-                pass_name = f"{deal_label}/{seller_label}"
-                if report is not None:
-                    record_pass_start(report, "olx.bg", pass_name)
-                current_page = 1
-                while current_page <= pass_page_limit:
-                    url = base_url if current_page == 1 else f"{base_url}&page={current_page}"
-                    print(f"  OLX/{deal_label}/{seller_label} стр.{current_page}")
-                    try:
-                        page.goto(url, wait_until="domcontentloaded", timeout=30000)
-                        # Скрол за lazy load
-                        page.evaluate("window.scrollTo(0, document.body.scrollHeight/2)")
-                        rand_sleep(0.5, 1)
-                        page.evaluate("window.scrollTo(0, document.body.scrollHeight)")
-                        rand_sleep(1, 2)
-                    except PwTimeout:
-                        print("  OLX: timeout")
-                        if report is not None:
-                            record_timeout(report, "olx.bg", pass_name, "timeout при зареждане на страница")
-                        break
-
-                    cards = page.query_selector_all('[data-cy="l-card"]')
+            pass_name = f"{deal_label}/{seller_label}"
+            if report is not None:
+                record_pass_start(report, "olx.bg", pass_name)
+            current_page = 1
+            while current_page <= pass_page_limit:
+                url = base_search_url if current_page == 1 else f"{base_search_url}&page={current_page}"
+                print(f"  OLX/{deal_label}/{seller_label} стр.{current_page}")
+                try:
+                    page.goto(url, wait_until="domcontentloaded", timeout=30000)
+                    # Скрол за lazy load
+                    page.evaluate("window.scrollTo(0, document.body.scrollHeight/2)")
+                    rand_sleep(0.5, 1)
+                    page.evaluate("window.scrollTo(0, document.body.scrollHeight)")
+                    rand_sleep(1, 2)
+                except PwTimeout:
+                    print("  OLX: timeout")
                     if report is not None:
-                        record_page(report, "olx.bg", pass_name, current_page,
-                                    pass_page_limit, bool(cards))
-                        checkpoint_report(report, SCRAPE_REPORT_PATH)
-                    if not cards:
-                        if report is not None:
-                            record_pass_stop(report, "olx.bg", pass_name,
-                                             "празна първа страница" if current_page == 1 else "край на резултатите")
-                        # Спираме само когато страницата реално няма карти — не
-                        # разчитаме на бутона "напред" (виж бележката за imot.bg
-                        # по-долу: понякога липсва в отговора към бота дори когато
-                        # следваща страница има резултати; същият риск важи и тук).
-                        break
+                        record_timeout(report, "olx.bg", pass_name, "timeout при зареждане на страница")
+                    break
 
-                    for card in cards:
-                        try:
-                            link_el = card.query_selector('a[href*="/d/"]')
-                            link = link_el.get_attribute("href") if link_el else ""
-                            if not link:
-                                if report is not None:
-                                    record_parse_error(report, "olx.bg", pass_name)
-                                continue
-                            if not link.startswith("http"):
-                                link = "https://www.olx.bg" + link
+                cards = page.query_selector_all('[data-cy="l-card"]')
+                if report is not None:
+                    record_page(report, "olx.bg", pass_name, current_page,
+                                pass_page_limit, bool(cards))
+                    checkpoint_report(report, SCRAPE_REPORT_PATH)
+                if not cards:
+                    if report is not None:
+                        record_pass_stop(report, "olx.bg", pass_name,
+                                         "празна първа страница" if current_page == 1 else "край на резултатите")
+                    # Спираме само когато страницата реално няма карти — не
+                    # разчитаме на бутона "напред" (виж бележката за imot.bg
+                    # по-долу: понякога липсва в отговора към бота дори когато
+                    # следваща страница има резултати; същият риск важи и тук).
+                    break
 
-                            title_el = card.query_selector('[data-cy="ad-card-title"]')
-                            title = title_el.inner_text().strip() if title_el else ""
-
-                            price_el = card.query_selector('[data-testid="ad-price"]')
-                            price_raw = price_el.inner_text().strip() if price_el else ""
-
-                            loc_el = card.query_selector('[data-testid="location-date"]')
-                            loc_raw = loc_el.inner_text().strip() if loc_el else ""
-                            loc, date_raw = parse_olx_location_date(loc_raw)
-
-                            img_el = card.query_selector("img[src]")
-                            img = img_el.get_attribute("src") if img_el else ""
-
-                            eur = to_eur(price_raw)
-
-                            phone = ""
-                            sqm = None
-                            desc_full = title
-                            try:
-                                detail = context.new_page()
-                                detail.goto(link, wait_until="domcontentloaded", timeout=20000)
-                                rand_sleep(1, 2)
-
-                                detail_text = detail.inner_text("body")
-                                sqm = extract_sqm(f"{title} {detail_text}")
-
-                                # Детайлната страница съдържа изписаната от OLX локация.
-                                # Предпочитаме я пред текста на картата, който често е съкратен.
-                                detail_loc_el = detail.query_selector('[data-testid="location-date"]')
-                                if detail_loc_el:
-                                    detail_loc, detail_date = parse_olx_location_date(detail_loc_el.inner_text())
-                                    if detail_loc:
-                                        loc = detail_loc
-                                    if detail_date:
-                                        date_raw = detail_date
-
-                                # Забележка: тук НЕ ползваме широк ':has-text("Описание")' селектор —
-                                # той понякога захваща цялото меню/навигацията на страницата вместо
-                                # само описанието на обявата (оттам "Бизнеси, Стаи, Услуги" боклук в текста).
-                                desc_el = detail.query_selector('[data-cy="ad_description"], [data-testid="ad-description"]')
-                                if desc_el:
-                                    desc_full = clean_text(strip_nav_junk(f"{title} | {desc_el.inner_text()}"), 600)
-
-                                # Телефон — само ако сме влезли в акаунт
-                                if olx_logged_in:
-                                    phone = reveal_phone(detail)
-
-                                detail.close()
-                            except Exception:
-                                pass
-
-                            ppm = round(eur / sqm, 2) if eur and sqm else None
-
-                            row = {
-                                "Цена":        eur,
-                                "Площ_квм":   sqm,
-                                "Цена_на_квм": ppm,
-                                "Локация":    loc,
-                                "Описание":   desc_full,
-                                "Линк":       link,
-                                "Снимка_URL": img,
-                                "Дата_обява": date_raw,
-                                "Източник":   link,
-                                "ID_обява":   extract_id_from_url(link, "olx"),
-                                "Спешност":   is_urgent(desc_full),
-                                "Телефон":    phone,
-                                "Тип_имот":   detect_type(desc_full),
-                                "Тип_продавач": seller_label,
-                                "Тип_сделка": deal_label,
-                                "Ново_строителство": "YES" if is_new_build(desc_full) else "",
-                                "От_инвеститор": "YES" if is_from_investor(desc_full) else "",
-                            }
-                            rows.append(row)
-                            checkpoint_listing("olx.bg", pass_name, row)
-                            if report is not None:
-                                record_listing(report, "olx.bg", pass_name)
-                        except Exception as e:
-                            print(f"  OLX card грешка: {e}")
+                for card in cards:
+                    try:
+                        link_el = card.query_selector('a[href*="/d/"]')
+                        link = link_el.get_attribute("href") if link_el else ""
+                        if not link:
                             if report is not None:
                                 record_parse_error(report, "olx.bg", pass_name)
+                            continue
+                        if not link.startswith("http"):
+                            link = "https://www.olx.bg" + link
 
-                    if report is not None:
-                        checkpoint_report(report, SCRAPE_REPORT_PATH)
+                        title_el = card.query_selector('[data-cy="ad-card-title"]')
+                        title = title_el.inner_text().strip() if title_el else ""
 
-                    # ЗАБЕЛЕЖКА: спираме само когато страницата няма карти (виж по-горе)
-                    # — не разчитаме на пагинационния бутон "напред".
-                    if current_page >= pass_page_limit:
+                        price_el = card.query_selector('[data-testid="ad-price"]')
+                        price_raw = price_el.inner_text().strip() if price_el else ""
+
+                        loc_el = card.query_selector('[data-testid="location-date"]')
+                        loc_raw = loc_el.inner_text().strip() if loc_el else ""
+                        loc, date_raw = parse_olx_location_date(loc_raw)
+
+                        img_el = card.query_selector("img[src]")
+                        img = img_el.get_attribute("src") if img_el else ""
+
+                        eur = to_eur(price_raw)
+
+                        phone = ""
+                        sqm = None
+                        desc_full = title
+                        try:
+                            detail = context.new_page()
+                            detail.goto(link, wait_until="domcontentloaded", timeout=20000)
+                            rand_sleep(1, 2)
+
+                            detail_text = detail.inner_text("body")
+                            sqm = extract_sqm(f"{title} {detail_text}")
+
+                            # Детайлната страница съдържа изписаната от OLX локация.
+                            # Предпочитаме я пред текста на картата, който често е съкратен.
+                            detail_loc_el = detail.query_selector('[data-testid="location-date"]')
+                            if detail_loc_el:
+                                detail_loc, detail_date = parse_olx_location_date(detail_loc_el.inner_text())
+                                if detail_loc:
+                                    loc = detail_loc
+                                if detail_date:
+                                    date_raw = detail_date
+
+                            # Забележка: тук НЕ ползваме широк ':has-text("Описание")' селектор —
+                            # той понякога захваща цялото меню/навигацията на страницата вместо
+                            # само описанието на обявата (оттам "Бизнеси, Стаи, Услуги" боклук в текста).
+                            desc_el = detail.query_selector('[data-cy="ad_description"], [data-testid="ad-description"]')
+                            if desc_el:
+                                desc_full = clean_text(strip_nav_junk(f"{title} | {desc_el.inner_text()}"), 600)
+
+                            # Телефон — само ако сме влезли в акаунт
+                            if olx_logged_in:
+                                phone = reveal_phone(detail)
+
+                            detail.close()
+                        except Exception:
+                            pass
+
+                        ppm = round(eur / sqm, 2) if eur and sqm else None
+
+                        row = {
+                            "Цена":        eur,
+                            "Площ_квм":   sqm,
+                            "Цена_на_квм": ppm,
+                            "Локация":    loc,
+                            "Описание":   desc_full,
+                            "Линк":       link,
+                            "Снимка_URL": img,
+                            "Дата_обява": date_raw,
+                            "Източник":   link,
+                            "ID_обява":   extract_id_from_url(link, "olx"),
+                            "Спешност":   is_urgent(desc_full),
+                            "Телефон":    phone,
+                            "Тип_имот":   detect_type(desc_full),
+                            "Тип_продавач": seller_label,
+                            "Тип_сделка": deal_label,
+                            "Ново_строителство": "YES" if is_new_build(desc_full) else "",
+                            "От_инвеститор": "YES" if is_from_investor(desc_full) else "",
+                        }
+                        rows.append(row)
+                        checkpoint_listing("olx.bg", pass_name, row)
                         if report is not None:
-                            record_pass_stop(report, "olx.bg", pass_name, "page_limit_with_results")
-                        break
-                    current_page += 1
-                    rand_sleep(2, 3)
+                            record_listing(report, "olx.bg", pass_name)
+                    except Exception as e:
+                        print(f"  OLX card грешка: {e}")
+                        if report is not None:
+                            record_parse_error(report, "olx.bg", pass_name)
+
+                if report is not None:
+                    checkpoint_report(report, SCRAPE_REPORT_PATH)
+
+                # ЗАБЕЛЕЖКА: спираме само когато страницата няма карти (виж по-горе)
+                # — не разчитаме на пагинационния бутон "напред".
+                if current_page >= pass_page_limit:
+                    if report is not None:
+                        record_pass_stop(report, "olx.bg", pass_name, "page_limit_with_results")
+                    break
+                current_page += 1
+                rand_sleep(2, 3)
 
     page.close()
     print(f"  OLX: {len(rows)} обяви")
