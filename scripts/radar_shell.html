@@ -454,7 +454,7 @@
 
   <div class="insight-grid">
     <div class="panel insight-panel">
-      <h2>Сигнали / Горещи възможности</h2>
+      <h2>ТОП възможности за проверка <span class="hint">— рейтинг по проверими сигнали</span></h2>
       <div id="hot-signals" class="insight-list"></div>
     </div>
     <div class="panel insight-panel">
@@ -589,55 +589,43 @@ function validPhotoUrl(value){
   }
 }
 function drawTrendChart(districtFilter){
-  const eligible = (!districtFilter || districtFilter === 'all')
-    ? chartEligibleAll
-    : chartEligibleAll.filter(r => (r.loc || 'Варна') === districtFilter);
+  const eligible = (!districtFilter || districtFilter === 'all') ? chartEligibleAll : chartEligibleAll.filter(r => (r.loc || 'Варна') === districtFilter);
   const byMonth = {};
-  eligible.forEach(r => { const m = (r.firstSeen||'').slice(0,7); if (!m) return; (byMonth[m] = byMonth[m] || []).push(r.ppm); });
-  const now = new Date();
-  const currentMonth = `${now.getFullYear()}-${String(now.getMonth()+1).padStart(2,'0')}`;
-  const excludedCount = byMonth[currentMonth] ? byMonth[currentMonth].length : 0;
-  const months = Object.keys(byMonth).filter(m => m !== currentMonth).sort();
-  const TREND = months.map(m => ({ month: m, median: median(byMonth[m]), n: byMonth[m].length }));
-
+  eligible.forEach(r => (r.monthly || []).forEach(point => {
+    if (!point || !/^\\d{4}-\\d{2}$/.test(point.month) || !Number.isFinite(point.ppm)) return;
+    (byMonth[point.month] = byMonth[point.month] || []).push(point.ppm);
+  }));
+  const latestDate = META.latest || '';
+  const latestMonth = latestDate.slice(0,7);
+  const latestDay = Number(latestDate.slice(8,10));
+  const monthEnd = latestMonth ? new Date(Date.UTC(Number(latestMonth.slice(0,4)), Number(latestMonth.slice(5,7)), 0)).getUTCDate() : 0;
+  const partialLatest = !!latestMonth && latestDay < monthEnd;
+  const excludedCount = partialLatest && byMonth[latestMonth] ? byMonth[latestMonth].length : 0;
+  const months = Object.keys(byMonth).filter(m => !(partialLatest && m === latestMonth)).sort();
+  const TREND = months.map(m => ({month:m,median:median(byMonth[m]),n:byMonth[m].length})).filter(t => t.median != null);
   if (TREND.length < 2) {
-    document.getElementById('chart').innerHTML = '<div class="meta" style="color:var(--muted);padding:20px 0;">Няма достатъчно месеци с данни за графика в този избор.</div>';
+    document.getElementById('chart').innerHTML = '<div class="meta" style="color:var(--muted);padding:20px 0;">Няма достатъчно месечни snapshot данни за графиката в този избор.</div>';
     document.getElementById('chart-cap').textContent = '';
     return;
   }
-
-  const W = 380, H = 150, padL = 34, padR = 10, padT = 14, padB = 20;
-  const vals = TREND.map(t => t.median);
-  const min = Math.min(...vals) * 0.96, max = Math.max(...vals) * 1.04;
-  const x = i => padL + (W - padL - padR) * (i / (TREND.length - 1));
-  const y = v => H - padB - (H - padT - padB) * (v - min) / (max - min || 1);
-
-  const monthNames = {'01':'Яну','02':'Фев','03':'Мар','04':'Апр','05':'Май','06':'Юни','07':'Юли','08':'Авг','09':'Сеп','10':'Окт','11':'Ное','12':'Дек'};
-  let gridLines = '';
-  const steps = 3;
-  for (let i=0;i<=steps;i++){
-    const v = min + (max-min)*i/steps;
-    const yy = y(v);
-    gridLines += `<line class="chart-grid" x1="${padL}" x2="${W-padR}" y1="${yy}" y2="${yy}"/>`;
-    gridLines += `<text class="chart-axis" x="${padL-6}" y="${yy+3}" text-anchor="end">${Math.round(v)}</text>`;
-  }
-  let path = TREND.map((t,i) => `${i===0?'M':'L'} ${x(i)} ${y(t.median)}`).join(' ');
-  let area = path + ` L ${x(TREND.length-1)} ${H-padB} L ${x(0)} ${H-padB} Z`;
-  let dots = TREND.map((t,i) => {
-    const cls = i === TREND.length-1 ? 'chart-dot end' : 'chart-dot';
-    return `<circle class="${cls}" cx="${x(i)}" cy="${y(t.median)}" r="3.2"/>`;
-  }).join('');
-  let labels = TREND.map((t,i) => `<text class="chart-axis" x="${x(i)}" y="${H-4}" text-anchor="middle">${monthNames[t.month.slice(5)]||t.month} (${t.n})</text>`).join('');
-  let valLabel = `<text class="chart-label" x="${x(TREND.length-1)}" y="${y(TREND[TREND.length-1].median)-10}" text-anchor="end">€${Math.round(TREND[TREND.length-1].median)}</text>`;
-
-  document.getElementById('chart').innerHTML =
-    `<svg viewBox="0 0 ${W} ${H}">${gridLines}<path class="chart-area" d="${area}"/><path class="chart-line" d="${path}"/>${dots}${labels}${valLabel}</svg>`;
-  const districtLabel = (!districtFilter || districtFilter === 'all') ? '' : `, само ${districtFilter}`;
-  const thinMonths = TREND.filter(t => t.n < 30).length;
-  document.getElementById('chart-cap').textContent =
-    `Медианна цена/кв.м по месец на обхода — ${chartPoolLabel}, ${sellerFilterLabel()}, ${chartTypeLabel}${districtLabel} (n=${TREND.reduce((a,t)=>a+t.n,0)} обявени точки, брой по месец в скоби до датите).` +
-    (excludedCount ? ` Текущият месец (${excludedCount} обяви) не е показан — все още тече и не е сравним с пълните месеци.` : '') +
-    (thinMonths ? ` Внимание: ${thinMonths} от показаните месеци имат под 30 обяви — медианата там е по-шумна, не я цитирай пред клиент като сигурна тенденция.` : '');
+  const W=380,H=150,padL=34,padR=10,padT=14,padB=20;
+  const vals=TREND.map(t=>t.median), min=Math.min(...vals)*0.96, max=Math.max(...vals)*1.04;
+  const x=i=>padL+(W-padL-padR)*(i/(TREND.length-1));
+  const y=v=>H-padB-(H-padT-padB)*(v-min)/(max-min||1);
+  const monthNames={'01':'Яну','02':'Фев','03':'Мар','04':'Апр','05':'Май','06':'Юни','07':'Юли','08':'Авг','09':'Сеп','10':'Окт','11':'Ное','12':'Дек'};
+  let gridLines='';
+  for(let i=0;i<=3;i++){const v=min+(max-min)*i/3,yy=y(v);gridLines+=`<line class="chart-grid" x1="${padL}" x2="${W-padR}" y1="${yy}" y2="${yy}"/><text class="chart-axis" x="${padL-6}" y="${yy+3}" text-anchor="end">${Math.round(v)}</text>`;}
+  const path=TREND.map((t,i)=>`${i===0?'M':'L'} ${x(i)} ${y(t.median)}`).join(' ');
+  const area=path+` L ${x(TREND.length-1)} ${H-padB} L ${x(0)} ${H-padB} Z`;
+  const dots=TREND.map((t,i)=>`<circle class="${i===TREND.length-1?'chart-dot end':'chart-dot'}" cx="${x(i)}" cy="${y(t.median)}" r="3.2"><title>${t.month}: €${fmtInt(t.median)} · ${t.n} наблюдения</title></circle>`).join('');
+  const labels=TREND.map((t,i)=>`<text class="chart-axis" x="${x(i)}" y="${H-4}" text-anchor="middle">${monthNames[t.month.slice(5)]||t.month} (${t.n})</text>`).join('');
+  const valLabel=`<text class="chart-label" x="${x(TREND.length-1)}" y="${y(TREND[TREND.length-1].median)-10}" text-anchor="end">€${Math.round(TREND[TREND.length-1].median)}</text>`;
+  document.getElementById('chart').innerHTML=`<svg viewBox="0 0 ${W} ${H}">${gridLines}<path class="chart-area" d="${area}"/><path class="chart-line" d="${path}"/>${dots}${labels}${valLabel}</svg>`;
+  const districtLabel=(!districtFilter||districtFilter==='all')?'':`, само ${districtFilter}`;
+  const thin=TREND.filter(t=>t.n<30).length;
+  document.getElementById('chart-cap').textContent=`Медианна €/кв.м от запазените месечни snapshot цени — ${chartPoolLabel}, ${sellerFilterLabel()}, ${chartTypeLabel}${districtLabel} (n=${TREND.reduce((a,t)=>a+t.n,0)} наблюдения; брой обяви в скоби).`+
+    (excludedCount?` Последният месец (${excludedCount} наблюдения до ${latestDate}) е изключен, защото е непълен.`:'')+
+    (thin?` Внимание: ${thin} месеца имат под 30 наблюдения — медианата е по-нестабилна.`:'');
 }
 document.getElementById('f-chart-district').addEventListener('change', e => drawTrendChart(e.target.value));
 const PAGE_SIZE = 30;
@@ -1020,21 +1008,41 @@ function renderInsights(filtered){
     if (med && r.ppm != null && med >= r.ppm*1.1) notes.push(`Под медиана с ${Math.round((med-r.ppm)/med*100)}%`);
     listingNotesByLink.set(r.link, notes.map(escapeHtml));
   });
-  const discountSignals = active.filter(r => r.drop && r.drop.pct <= -3 && r.marketDays > 45)
-    .map(r => ({r,label:`Намалена ${r.reductionCount || 1} пъти · ${r.marketDays} дни`}));
-  const belowSignals = active.filter(r => {
-    const med = districtMedians.get(r.loc || 'Варна');
-    return med && r.ppm != null && med >= r.ppm*1.1;
-  }).map(r => {
-    const med = districtMedians.get(r.loc || 'Варна');
-    return {r,label:`Под кварталната медиана с ${Math.round((med-r.ppm)/med*100)}% · ${r.marketDays} дни`};
+  // Рейтингът е отделен от таблицата и не променя нейни редове, тагове или сортиране.
+  const comparableGroups = new Map();
+  active.filter(r=>r.ppm!=null && r.sqm>0 && r.loc).forEach(r=>{
+    const type=r.tip==='апартамент'?(r.tip_fine||r.tip):r.tip;
+    const key=`${r.rent?'rent':'sale'}|${r.loc}|${type}`;
+    if(!comparableGroups.has(key)) comparableGroups.set(key,[]);
+    comparableGroups.get(key).push(r);
   });
-  const signalRows = discountSignals.concat(belowSignals).slice(0,12);
-  document.getElementById('hot-signals').innerHTML = signalRows.length ? signalRows.map(({r,label}) => {
-    const url = validPhotoUrl(r.link);
-    return `<div class="insight-row"><div>${url ? `<a href="${escapeHtml(url)}" target="_blank" rel="noopener">${escapeHtml(r.loc||'Варна')} · ${escapeHtml(r.tip)}</a>` : `${escapeHtml(r.loc||'Варна')} · ${escapeHtml(r.tip)}`}<div class="meta">${fmtEur(r.price)} · ${r.ppm == null ? '—' : `€${fmtInt(r.ppm)}/м²`}${r.reductionCount ? ` · намалена ${r.reductionCount} пъти` : ''}</div></div><div class="signal">${label}</div></div>`;
-  }).join('') : '<div class="meta">Няма сигнали според текущите филтри.</div>';
-
+  const opportunities=active.map(r=>{
+    let score=0; const reasons=[];
+    if(sellerCategory(r.seller)==='private'){score+=5;reasons.push('собственик +5');}
+    if(r.urgent){score+=3;reasons.push('спешност +3');}
+    if(r.reductionCount>0){score+=2;reasons.push('намаление +2');}
+    if(r.marketDays>45){score+=2;reasons.push('над 45 дни +2');}
+    let compMedian=null,compCount=0,underPct=null,estimatedGap=null;
+    if(r.ppm!=null&&r.sqm>0&&r.loc){
+      const type=r.tip==='апартамент'?(r.tip_fine||r.tip):r.tip;
+      const key=`${r.rent?'rent':'sale'}|${r.loc}|${type}`;
+      const peers=(comparableGroups.get(key)||[]).filter(other=>other.link!==r.link&&other.ppm!=null&&other.sqm>0&&other.sqm>=r.sqm*.8&&other.sqm<=r.sqm*1.2);
+      compCount=peers.length;
+      if(compCount>=5){
+        compMedian=median(peers.map(other=>other.ppm));
+        if(compMedian>0){
+          underPct=(compMedian-r.ppm)/compMedian*100;
+          if(underPct>=10){score+=3;reasons.push(`под сравнимите +3 (${Math.round(underPct)}%)`);estimatedGap=Math.max(0,(compMedian-r.ppm)*r.sqm);}
+        }
+      }
+    }
+    return {r,score,reasons,compMedian,compCount,underPct,estimatedGap};
+  }).filter(x=>x.score>0).sort((a,b)=>b.score-a.score||(b.underPct||0)-(a.underPct||0)||b.r.marketDays-a.r.marketDays).slice(0,12);
+  document.getElementById('hot-signals').innerHTML=opportunities.length?opportunities.map(item=>{
+    const {r,score,reasons,compMedian,compCount,underPct,estimatedGap}=item;
+    const comparison=compMedian!=null?`Сравними: ${compCount} · медиана €${fmtInt(compMedian)}/м² · отклонение ${Math.round(underPct)}%${estimatedGap?` · ориентир разлика ${fmtEur(estimatedGap)}`:''}`:'Няма достатъчно сравними имоти за оценка на цената';
+    return `<div class="insight-row"><div><a href="${escapeHtml(r.link)}" target="_blank" rel="noopener">${escapeHtml(r.loc||'Варна')} · ${escapeHtml(r.tip_fine||r.tip)}</a><div class="meta">${fmtEur(r.price)} · ${r.ppm==null?'—':`€${fmtInt(r.ppm)}/м²`} · ${reasons.map(escapeHtml).join(' · ')}</div><div class="meta">${comparison}</div></div><div class="signal">${score} т.</div></div>`;
+  }).join(''):'<div class="meta">Няма активни възможности според текущите филтри.</div>';
   const plotRows = active.filter(r=>r.ppm != null && r.marketDays != null).slice(0,500);
   if (plotRows.length) {
     const W=640,H=260,L=76,R=18,T=18,B=48;
