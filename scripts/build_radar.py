@@ -80,7 +80,7 @@ def build_raw_and_meta(
     # Snapshot files can include a run ID so same-day runs never overwrite
     # history. The first ten characters remain the calendar date.
     file_dates = [os.path.basename(fp)[len(prefix):len(prefix) + 10] for fp in files]
-    trend_months = set(sorted({fdate[:7] for fdate in file_dates})[-2:])
+    trend_months = set(sorted({fdate[:7] for fdate in file_dates})[-6:])
 
     listings = {}
     for fdate, fpath in zip(file_dates, files):
