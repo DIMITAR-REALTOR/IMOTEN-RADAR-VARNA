@@ -129,8 +129,14 @@ def site_is_complete(report, site, frame):
     if int(entry.get("in_scope_listings", entry.get("listings", 0)) or 0) <= 0:
         return False
     if site == "olx.bg":
-        coverage = entry.get("agency_coverage", {})
-        if any(not coverage.get(deal, {}).get("verified") for deal in ("продажба", "наем")):
+        passes = entry.get("passes", {})
+        required_private_passes = {
+            "продажба/частно лице",
+            "наем/частно лице",
+        }
+        if not required_private_passes.issubset(passes):
+            return False
+        if any("агенция" in str(pass_name).lower() for pass_name in passes):
             return False
     for pass_data in entry.get("passes", {}).values():
         if pass_data.get("limit_reached") or pass_data.get("timeouts") or pass_data.get("parse_errors"):
