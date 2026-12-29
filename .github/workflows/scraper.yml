@@ -54,7 +54,6 @@ jobs:
           MAX_OLX_PAGES: 0
           MAX_OLX_PRIVATE_PAGES: 0
           MAX_OLX_PRIVATE_RENT_PAGES: 0
-          MAX_OLX_AGENCY_PAGES: 0
           SCRAPE_ALO: '1'
           SCRAPE_IMOT: '1'
           SCRAPE_OLX: '0'
@@ -91,11 +90,6 @@ jobs:
                                     f"limit={entry.get('limit_reached', False)}; "
                                     f"timeouts={entry.get('timeouts', 0)}; "
                                     f"parse errors={entry.get('parse_errors', 0)}\n")
-                      for deal, coverage in entry.get("agency_coverage", {}).items():
-                          summary.write(f"  - {deal}: {coverage.get('observed_unique', 0)} "
-                                        f"уникални / {coverage.get('root_total', 'неизвестен')} "
-                                        f"от OLX; verified={coverage.get('verified', False)}; "
-                                        f"{coverage.get('reason', '')}\n")
                   for error in report.get("errors", []):
                       summary.write(f"\n- ⚠️ {error}")
           PY
@@ -169,7 +163,6 @@ jobs:
           MAX_OLX_PAGES: 25
           MAX_OLX_PRIVATE_PAGES: 10
           MAX_OLX_PRIVATE_RENT_PAGES: 15
-          MAX_OLX_AGENCY_PAGES: 25
           SCRAPE_ALO: '0'
           SCRAPE_IMOT: '0'
           SCRAPE_OLX: '1'
@@ -205,11 +198,6 @@ jobs:
                                     f"limit={entry.get('limit_reached', False)}; "
                                     f"timeouts={entry.get('timeouts', 0)}; "
                                     f"parse errors={entry.get('parse_errors', 0)}\n")
-                      for deal, coverage in entry.get("agency_coverage", {}).items():
-                          summary.write(f"  - {deal}: {coverage.get('observed_unique', 0)} "
-                                        f"уникални / {coverage.get('root_total', 'неизвестен')} "
-                                        f"от OLX; verified={coverage.get('verified', False)}; "
-                                        f"{coverage.get('reason', '')}\n")
                   for error in report.get("errors", []):
                       summary.write(f"\n- ⚠️ {error}")
           PY
