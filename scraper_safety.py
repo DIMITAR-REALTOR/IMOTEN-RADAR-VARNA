@@ -303,7 +303,7 @@ def write_diagnostics(report, validation_errors=None, path="data/scrape_report.j
     try:
         with open(tmp_path, "w", encoding="utf-8") as handle:
             json.dump(payload, handle, ensure_ascii=False, indent=2)
-        os.replace(tmp_path, output_path)
+        os.replace(tmp_path, path)
     finally:
         if os.path.exists(tmp_path):
             os.unlink(tmp_path)
@@ -397,7 +397,7 @@ def mark_full_snapshot(output_path, df, report_path="data/last_full_snapshot.jso
     try:
         with open(tmp_path, "w", encoding="utf-8") as handle:
             json.dump(payload, handle, ensure_ascii=False, indent=2)
-        os.replace(tmp_path, path)
+        os.replace(tmp_path, output_path)
     finally:
         if os.path.exists(tmp_path):
             os.unlink(tmp_path)
