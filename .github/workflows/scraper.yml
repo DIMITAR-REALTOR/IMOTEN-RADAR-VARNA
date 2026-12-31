@@ -146,7 +146,7 @@ jobs:
   scrape-olx:
     name: Обход OLX.bg (самостоятелен максимум)
     runs-on: ubuntu-latest
-    timeout-minutes: 360
+    timeout-minutes: 70
     permissions:
       contents: read
     steps:
@@ -177,15 +177,14 @@ jobs:
           python radar_crypto.py check
 
       - name: Scrape OLX.bg into a temporary partition
-        timeout-minutes: 350
+        timeout-minutes: 60
         env:
           MAX_PAGES: 20
           MAX_ALO_PAGES: 0
           MAX_IMOT_PAGES: 0
           MAX_OLX_PAGES: 25
-          MAX_OLX_PRIVATE_PAGES: 10
-          MAX_OLX_PRIVATE_RENT_PAGES: 15
-          MAX_OLX_AGENCY_PAGES: 25
+          MAX_OLX_PRIVATE_PAGES: 200
+          MAX_OLX_PRIVATE_RENT_PAGES: 200
           RADAR_DATA_KEY: ${{ secrets.RADAR_DATA_KEY }}
           SCRAPE_ALO: '0'
           SCRAPE_IMOT: '0'

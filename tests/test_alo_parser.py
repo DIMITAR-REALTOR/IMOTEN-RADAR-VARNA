@@ -54,6 +54,16 @@ class AloParserTests(unittest.TestCase):
 
         self.assertEqual(extract_alo_param(card, "Квадратура"), "210 кв.м")
 
+    def test_reads_rent_price_aliases(self):
+        param = FakeElement("Месечен наем: 850 €", attrs={"title": "Месечен наем"})
+        card = FakeCard(collections={".ads-params-multi[title]": [param]})
+        self.assertEqual(extract_alo_param(card, "Цена"), "850 €")
+
+    def test_reads_area_aliases(self):
+        param = FakeElement("РЗП: 120 кв.м", attrs={"title": "РЗП"})
+        card = FakeCard(collections={".ads-params-multi[title]": [param]})
+        self.assertEqual(extract_alo_param(card, "Квадратура"), "120 кв.м")
+
     def test_keeps_compatibility_with_old_parameter_rows(self):
         label = FakeElement("Цена")
         value = FakeElement("180 000 €")

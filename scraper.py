@@ -202,41 +202,31 @@ def extract_alo_publisher(card) -> str:
 
 
 def extract_alo_param(card, label: str) -> str:
-    """Чете параметър от новите .ads-params-multi или от стария layout."""
+    """Чете параметър от новия и стария ALO layout с нормализирани етикети."""
+    aliases = {
+        "Цена": {"цена", "месечен наем", "наем/аренда", "цена на имота"},
+        "Квадратура": {"квадратура", "площ (кв.м)", "рзп", "площ"},
+        "за кв.м": {"за кв.м", "цена за кв.м", "цена/кв.м"},
+    }
+    wanted = aliases.get(label, {label.casefold()})
+    def normalized(value):
+        return re.sub(r"\\s+", " ", clean_text(value).replace(":", "")).casefold()
     for element in card.query_selector_all(".ads-params-multi[title]"):
-        if (element.get_attribute("title") or "").strip().casefold() != label.casefold():
+        raw_label = element.get_attribute("title") or ""
+        if normalized(raw_label) not in wanted:
             continue
         value_el = element.query_selector(".price_nowrap")
-        value = value_el.inner_text() if value_el else element.inner_text()
-        value = clean_text(value)
-        return re.sub(r"^" + re.escape(label) + r"\s*:?\s*", "", value, flags=re.I)
+        value = clean_text(value_el.inner_text() if value_el else element.inner_text())
+        raw = clean_text(raw_label)
+        return re.sub(r"^" + re.escape(raw) + r"\\s*:?\\s*", "", value, flags=re.I)
     for row in card.query_selector_all(".ads-params-row"):
         label_el = row.query_selector(".ads-param-title")
         value_el = row.query_selector(".ads-params-cell")
-        if not label_el or not value_el:
+        if not label_el or not value_el or normalized(label_el.inner_text()) not in wanted:
             continue
-        if label_el.inner_text().strip().casefold().startswith(label.casefold()):
-            return clean_text(value_el.inner_text())
+        return clean_text(value_el.inner_text())
     return ""
 
-# ── "Боклук" текст, който понякога се прихваща заедно с описанието ──
-# (навигация/категории на сайта — напр. "Бизнеси, Стаи, Услуги"), когато
-# по-широк CSS селектор захване част от менюто на страницата вместо
-# самото описание на обявата.
-JUNK_NAV_WORDS = {
-    "бизнеси", "стаи", "услуги", "имоти", "превозни средства", "работа",
-    "електроника", "дом и градина", "мода и красота", "хоби, спорт и развлечения",
-    "домашни любимци", "за децата", "обучение", "земеделие", "всички категории",
-    "апартаменти", "къщи", "гаражи", "парцели", "офиси", "магазини", "недвижими имоти",
-}
-
-os.makedirs("data", exist_ok=True)
-os.makedirs(HISTORY_DIR, exist_ok=True)
-if hasattr(sys.stdout, "reconfigure"):
-    sys.stdout.reconfigure(line_buffering=True)
-
-
-# ── Помощни функции ─────────────────────────────────────────────
 
 def rand_sleep(a=1.2, b=3.0):
     time.sleep(random.uniform(a, b))
@@ -1322,6 +1312,8 @@ ALO_DEAL_PASSES = [
         "magazini-ofisi",
         "zemedelska-zemia-gradini-lozia-gora",
         "promishleni-pomeshtenia-skladove",
+        "zavedenia",
+        "hoteli-pochivni-stancii",
     ]),
     ("imoti-naemi", "наем", [
         "apartamenti",
