@@ -21,6 +21,7 @@ from scraper_safety import (
     stable_listing_id,
     update_site,
     validate_snapshot,
+    write_diagnostics,
 )
 
 
@@ -57,6 +58,17 @@ class ScraperSafetyTests(unittest.TestCase):
                 payload = __import__("json").load(handle)
             self.assertEqual(payload["listings"], 7)
             self.assertIn("date", payload)
+
+    def test_write_diagnostics_uses_requested_path(self):
+        with tempfile.TemporaryDirectory() as temp_dir:
+            output = os.path.join(temp_dir, "custom_report.json")
+            report = build_report({"olx.bg": True})
+            write_diagnostics(report, path=output)
+            self.assertTrue(os.path.exists(output))
+            with open(output, encoding="utf-8") as handle:
+                payload = __import__("json").load(handle)
+            self.assertIn("sites", payload)
+            self.assertIn("finished_at", payload)
 
     def test_disabled_site_is_not_error(self):
         report = build_report({"olx.bg": False})
