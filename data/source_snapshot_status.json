@@ -2,20 +2,21 @@
   "updated_at": "2026-12-31",
   "sources": {
     "olx.bg": {
-      "status": "stale",
-      "snapshot_date": null,
-      "listings": 1872,
-      "reason": "Непълен или липсващ обход; запазен е предишният snapshot."
+      "status": "updated",
+      "snapshot_date": "2026-12-31",
+      "listings": 419
     },
     "imot.bg": {
-      "status": "updated",
+      "status": "stale",
       "snapshot_date": "2026-12-31",
-      "listings": 2094
+      "listings": 2094,
+      "reason": "Непълен или липсващ обход; запазен е предишният snapshot."
     },
     "alo.bg": {
-      "status": "updated",
+      "status": "stale",
       "snapshot_date": "2026-12-31",
-      "listings": 33
+      "listings": 33,
+      "reason": "Непълен или липсващ обход; запазен е предишният snapshot."
     }
   }
 }
