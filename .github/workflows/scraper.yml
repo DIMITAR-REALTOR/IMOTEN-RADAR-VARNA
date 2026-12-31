@@ -146,7 +146,7 @@ jobs:
   scrape-olx:
     name: Обход OLX.bg (самостоятелен максимум)
     runs-on: ubuntu-latest
-    timeout-minutes: 70
+    timeout-minutes: 360
     permissions:
       contents: read
     steps:
