@@ -210,7 +210,7 @@ def extract_alo_param(card, label: str) -> str:
     }
     wanted = aliases.get(label, {label.casefold()})
     def normalized(value):
-        return re.sub(r"\\s+", " ", clean_text(value).replace(":", "")).casefold()
+        return re.sub(r"\s+", " ", clean_text(value).replace(":", "")).casefold()
     for element in card.query_selector_all(".ads-params-multi[title]"):
         raw_label = element.get_attribute("title") or ""
         if normalized(raw_label) not in wanted:
@@ -218,7 +218,7 @@ def extract_alo_param(card, label: str) -> str:
         value_el = element.query_selector(".price_nowrap")
         value = clean_text(value_el.inner_text() if value_el else element.inner_text())
         raw = clean_text(raw_label)
-        return re.sub(r"^" + re.escape(raw) + r"\\s*:?\\s*", "", value, flags=re.I)
+        return re.sub(r"^" + re.escape(raw) + r"\s*:?\s*", "", value, flags=re.I)
     for row in card.query_selector_all(".ads-params-row"):
         label_el = row.query_selector(".ads-param-title")
         value_el = row.query_selector(".ads-params-cell")
@@ -227,6 +227,26 @@ def extract_alo_param(card, label: str) -> str:
         return clean_text(value_el.inner_text())
     return ""
 
+
+
+# ── "Боклук" текст, който понякога се прихваща заедно с описанието ──
+# (навигация/категории на сайта — напр. "Бизнеси, Стаи, Услуги"), когато
+# по-широк CSS селектор захване част от менюто на страницата вместо
+# самото описание на обявата.
+JUNK_NAV_WORDS = {
+    "бизнеси", "стаи", "услуги", "имоти", "превозни средства", "работа",
+    "електроника", "дом и градина", "мода и красота", "хоби, спорт и развлечения",
+    "домашни любимци", "за децата", "обучение", "земеделие", "всички категории",
+    "апартаменти", "къщи", "гаражи", "парцели", "офиси", "магазини", "недвижими имоти",
+}
+
+os.makedirs("data", exist_ok=True)
+os.makedirs(HISTORY_DIR, exist_ok=True)
+if hasattr(sys.stdout, "reconfigure"):
+    sys.stdout.reconfigure(line_buffering=True)
+
+
+# ── Помощни функции ─────────────────────────────────────────────
 
 def rand_sleep(a=1.2, b=3.0):
     time.sleep(random.uniform(a, b))
