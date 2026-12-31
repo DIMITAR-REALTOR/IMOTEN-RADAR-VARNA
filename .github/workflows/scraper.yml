@@ -460,7 +460,7 @@ jobs:
           if [[ -n "$data_changes" ]]; then
             while IFS=$'\t' read -r status path; do
               if [[ "$status" == "D" ]]; then
-                if [[ ! -f "\${path}.enc" ]] || ! git ls-files --error-unmatch "\${path}.enc" >/dev/null 2>&1; then
+                if [[ ! -f "${path}.enc" ]] || ! git ls-files --error-unmatch "${path}.enc" >/dev/null 2>&1; then
                   echo "ERROR: refusing plaintext removal without staged encrypted copy: $path"
                   exit 1
                 fi
@@ -483,7 +483,7 @@ jobs:
           if [[ -n "$history_changes" ]]; then
             while IFS=$'\t' read -r status path; do
               if [[ "$status" == "D" ]]; then
-                if [[ ! -f "\${path}.enc" ]] || ! git ls-files --error-unmatch "\${path}.enc" >/dev/null 2>&1; then
+                if [[ ! -f "${path}.enc" ]] || ! git ls-files --error-unmatch "${path}.enc" >/dev/null 2>&1; then
                   echo "ERROR: refusing history plaintext removal without encrypted copy: $path"
                   exit 1
                 fi
@@ -503,9 +503,9 @@ jobs:
 
       - name: Съдържане на обявите в REMI AI
         env:
-          REMI_API_URL: \${{ secrets.REMI_API_URL }}
-          REMI_INGESTION_SECRET: \${{ secrets.REMI_INGESTION_SECRET }}
-          REMI_IMPORT_HISTORY: \${{ inputs.import_history }}
+          REMI_API_URL: ${{ secrets.REMI_API_URL }}
+          REMI_INGESTION_SECRET: ${{ secrets.REMI_INGESTION_SECRET }}
+          REMI_IMPORT_HISTORY: ${{ inputs.import_history }}
         run: python -u scripts/sync_to_remi.py
 
   sync-checkpoints-to-remi:
@@ -551,7 +551,7 @@ jobs:
 
       - name: Отключване на данните
         env:
-          RADAR_DATA_KEY: \${{ secrets.RADAR_DATA_KEY }}
+          RADAR_DATA_KEY: ${{ secrets.RADAR_DATA_KEY }}
         run: |
           python radar_crypto.py open
           python radar_crypto.py unpack data/staging/sealed/checkpoints-non_olx.sealed data/staging/checkpoints
@@ -559,8 +559,8 @@ jobs:
 
       - name: Изпращане на запазените обяви и история в REMI
         env:
-          REMI_API_URL: \${{ secrets.REMI_API_URL }}
-          REMI_INGESTION_SECRET: \${{ secrets.REMI_INGESTION_SECRET }}
-          REMI_IMPORT_HISTORY: \${{ inputs.import_history }}
+          REMI_API_URL: ${{ secrets.REMI_API_URL }}
+          REMI_INGESTION_SECRET: ${{ secrets.REMI_INGESTION_SECRET }}
+          REMI_IMPORT_HISTORY: ${{ inputs.import_history }}
           REMI_CHECKPOINT_DIR: data/staging/checkpoints
         run: python -u scripts/sync_to_remi.py
