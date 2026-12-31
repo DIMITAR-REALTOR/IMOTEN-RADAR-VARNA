@@ -7,6 +7,8 @@ from scripts.merge_scrape_partitions import site_is_complete
 
 
 class SourceSellerScopeTests(unittest.TestCase):
+    """Source scope and OLX pagination regression tests."""
+
     def olx_report(self, passes=None):
         return {
             "sites": {
