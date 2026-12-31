@@ -193,7 +193,10 @@ jobs:
           SCRAPE_STAGE_OUTPUT: data/staging/olx.csv
           SCRAPE_REPORT_PATH: data/staging/olx_report.json
           SCRAPE_CHECKPOINT_DIR: data/staging/checkpoints
-          OLX_FETCH_PHONES: '0'
+          OLX_FETCH_PHONES: '1'
+          OLX_EMAIL: ${{ secrets.OLX_EMAIL }}
+          OLX_PASSWORD: ${{ secrets.OLX_PASSWORD }}
+          OLX_STORAGE_STATE_B64: ${{ secrets.OLX_STORAGE_STATE_B64 }}
           PYTHONUNBUFFERED: '1'
           DROP_THRESHOLD_PERCENT: '30'
           MIN_LISTINGS: '50'

@@ -62,6 +62,7 @@ SCRAPE_ALO = os.environ.get("SCRAPE_ALO", "1") == "1"
 SCRAPE_IMOT = os.environ.get("SCRAPE_IMOT", "1") == "1"
 SCRAPE_OLX = os.environ.get("SCRAPE_OLX", "1") == "1"
 OLX_FETCH_PHONES = os.environ.get("OLX_FETCH_PHONES", "0") == "1"
+OLX_SELLER_PASSES = (("private", "частно лице"),)
 # imot.bg по подразбиране взима само краткото резюме от страницата със списъка
 # (по-бързо, по-малко риск от блокиране). Ако се включи, за всяка обява се
 # отваря и детайлната страница за по-пълно описание — по-бавно и със селектори,
@@ -1111,10 +1112,8 @@ def scrape_olx(context, report=None) -> list[dict]:
             print(f"  OLX login debug: data/olx_login_debug.png и data/olx_login_debug.html")
 
     # OLX се обхожда единствено през private потока.
-    SELLER_PASSES = [("private", "частно лице")]
-
     for deal_path, deal_label in OLX_DEAL_PASSES:
-        for private_business_qs, seller_label in SELLER_PASSES:
+        for private_business_qs, seller_label in OLX_SELLER_PASSES:
             pass_page_limit = (
                 MAX_OLX_PRIVATE_RENT_PAGES if deal_label == "наем"
                 else MAX_OLX_PRIVATE_PAGES
