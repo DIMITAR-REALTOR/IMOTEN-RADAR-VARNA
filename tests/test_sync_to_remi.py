@@ -23,6 +23,7 @@ class SyncToRemiPayloadTests(unittest.TestCase):
             "Тип_имот": "Апартамент",
             "Тип_сделка": "Продажба",
             "Тип_продавач": "частно лице",
+            "Телефон": "0888 123 456",
             "Локация-район": "Левски",
             "Снимка_URL": "https://example.com/a.jpg",
             "Дата_обява": "днес",
@@ -38,6 +39,7 @@ class SyncToRemiPayloadTests(unittest.TestCase):
         self.assertEqual(prop["property_type"], "Апартамент")
         self.assertEqual(prop["transaction_type"], "sale")
         self.assertEqual(prop["seller_type"], "private")
+        self.assertEqual(prop["seller_phone"], "0888 123 456")
         self.assertEqual(prop["urgency"], "YES")
         self.assertTrue(prop["is_new_construction"])
         self.assertFalse(prop["is_from_investor"])
