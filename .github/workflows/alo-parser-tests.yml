@@ -1,0 +1,256 @@
+name: ALO parser validation
+
+on:
+  push:
+    branches:
+      - "fix/alo-new-listing-layout"
+    paths:
+      - "scraper.py"
+      - "scraper_safety.py"
+      - "tests/**"
+      - "requirements.txt"
+      - ".github/workflows/alo-parser-tests.yml"
+  pull_request:
+    branches:
+      - main
+    paths:
+      - "scraper.py"
+      - "scraper_safety.py"
+      - "tests/**"
+      - "requirements.txt"
+      - ".github/workflows/alo-parser-tests.yml"
+  workflow_dispatch:
+
+concurrency:
+  group: alo-parser-validation-${{ github.event_name }}-${{ github.ref_name }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  alo-parser-unit-tests:
+    name: ALO parser unit tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout PR branch
+        uses: actions/checkout@v7
+
+      - name: Set up Python
+        uses: actions/setup-python@v7
+        with:
+          python-version: "3.11"
+          cache: pip
+
+      - name: Install dependencies
+        run: python -m pip install -r requirements.txt
+
+      - name: Run scraper unit tests
+        run: python -m unittest discover -s tests -p "test_*.py" -v
+
+  alo-live-card-validation:
+    name: ALO live card-only validation (17 Varna categories; no detail pages)
+    if: github.event_name != 'pull_request'
+    needs: alo-parser-unit-tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Checkout PR branch
+        uses: actions/checkout@v7
+
+      - name: Set up Python
+        uses: actions/setup-python@v7
+        with:
+          python-version: "3.11"
+          cache: pip
+
+      - name: Install dependencies and Chromium
+        run: |
+          python -m pip install -r requirements.txt
+          python -m playwright install --with-deps chromium
+
+      - name: Inspect all 17 ALO result pages without opening listing details
+        run: |
+          mkdir -p validation-artifacts
+          python - <<'PY'
+          import json
+          import re
+          from collections import Counter
+          from datetime import datetime, timezone
+          from pathlib import Path
+          from playwright.sync_api import sync_playwright
+          from scraper import (
+              classify_alo_seller,
+              clean_text,
+              detect_type,
+              extract_alo_param,
+              extract_alo_publisher,
+              extract_sqm,
+              strip_nav_junk,
+              to_eur,
+          )
+
+          categories = [
+              {"transaction": "sale", "category": "apartments_rooms", "url": "https://www.alo.bg/obiavi/imoti-prodajbi/apartamenti-stai/?region_id=3&location_ids=554&user_type=user"},
+              {"transaction": "sale", "category": "houses_villas", "url": "https://www.alo.bg/obiavi/imoti-prodajbi/kashti-vili/?region_id=3&location_ids=554&user_type=user"},
+              {"transaction": "sale", "category": "shops_offices", "url": "https://www.alo.bg/obiavi/imoti-prodajbi/magazini-ofisi/?region_id=3&location_ids=554&user_type=user"},
+              {"transaction": "sale", "category": "building_plots", "url": "https://www.alo.bg/obiavi/imoti-prodajbi/parceli-za-zastroiavane-investicionni-proekti/?region_id=3&location_ids=554&user_type=user"},
+              {"transaction": "sale", "category": "agricultural_land", "url": "https://www.alo.bg/obiavi/imoti-prodajbi/zemedelska-zemia-gradini-lozia-gora/?region_id=3&location_ids=554&user_type=user"},
+              {"transaction": "sale", "category": "industrial_warehouses", "url": "https://www.alo.bg/obiavi/imoti-prodajbi/promishleni-pomeshtenia-skladove/?region_id=3&location_ids=554&user_type=user"},
+              {"transaction": "sale", "category": "garages_parking", "url": "https://www.alo.bg/obiavi/imoti-prodajbi/garaji-parkomesta/?region_id=3&location_ids=554&user_type=user"},
+              {"transaction": "sale", "category": "hotels_motels", "url": "https://www.alo.bg/obiavi/imoti-prodajbi/hoteli-moteli/?region_id=3&location_ids=554&user_type=user"},
+              {"transaction": "sale", "category": "restaurants", "url": "https://www.alo.bg/obiavi/imoti-prodajbi/zavedenia/?region_id=3&location_ids=554&user_type=user"},
+              {"transaction": "rent", "category": "apartments", "url": "https://www.alo.bg/obiavi/imoti-naemi/apartamenti/?region_id=3&location_ids=554&user_type=user"},
+              {"transaction": "rent", "category": "houses_villas", "url": "https://www.alo.bg/obiavi/imoti-naemi/kashti-vili/?region_id=3&location_ids=554&user_type=user"},
+              {"transaction": "rent", "category": "shops_offices", "url": "https://www.alo.bg/obiavi/imoti-naemi/magazini-ofisi/?region_id=3&location_ids=554&user_type=user"},
+              {"transaction": "rent", "category": "restaurants", "url": "https://www.alo.bg/obiavi/imoti-naemi/zavedenia/?region_id=3&location_ids=554&user_type=user"},
+              {"transaction": "rent", "category": "garages_parking", "url": "https://www.alo.bg/obiavi/imoti-naemi/garaji-parkingi-parkomesta/?region_id=3&location_ids=554&user_type=user"},
+              {"transaction": "rent", "category": "industrial_warehouses", "url": "https://www.alo.bg/obiavi/imoti-naemi/promishleni-pomeshtenia-skladove/?region_id=3&location_ids=554&user_type=user"},
+              {"transaction": "rent", "category": "hotels_rest_stations", "url": "https://www.alo.bg/obiavi/imoti-naemi/hoteli-pochivni-stancii/?region_id=3&location_ids=554&user_type=user"},
+              {"transaction": "rent", "category": "plots_terrain", "url": "https://www.alo.bg/obiavi/imoti-naemi/parceli-tereni/?region_id=3&location_ids=554&user_type=user"},
+          ]
+
+          area_labels = ("Квадратура",)
+          result = {
+              "checked_at_utc": datetime.now(timezone.utc).isoformat(),
+              "source": "alo.bg",
+              "scope": "17 user-supplied Varna private-user results pages; result-card DOM only",
+              "category_count": len(categories),
+              "detail_pages_opened": 0,
+              "phone_reveal_attempted": False,
+              "total_cards_seen": 0,
+              "categories": [],
+          }
+
+          with sync_playwright() as p:
+              browser = p.chromium.launch(headless=True)
+              context = browser.new_context(
+                  user_agent="Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 Chrome/131.0.0.0 Safari/537.36",
+                  locale="bg-BG",
+                  extra_http_headers={"Accept-Language": "bg-BG,bg;q=0.9,en;q=0.8"},
+              )
+              page = context.new_page()
+
+              for category in categories:
+                  item = {
+                      "transaction": category["transaction"],
+                      "category": category["category"],
+                      "http_status": None,
+                      "page_error": None,
+                      "cards_seen": 0,
+                      "cards_with_link": 0,
+                      "cards_with_title": 0,
+                      "publisher_values_found": 0,
+                      "price_values_found": 0,
+                      "valid_eur_prices": 0,
+                      "missing_price": 0,
+                      "unparseable_price": 0,
+                      "area_values_found": 0,
+                      "property_type_values_found": 0,
+                      "seller_classifications": {},
+                      "parameter_labels": {},
+                  }
+                  try:
+                      response = page.goto(category["url"], wait_until="domcontentloaded", timeout=45000)
+                      item["http_status"] = response.status if response else None
+                      page.wait_for_timeout(1000)
+                      cards = page.query_selector_all(".listvip-item, .listtop-item")
+                      item["cards_seen"] = len(cards)
+
+                      seller_counts = Counter()
+                      parameter_counts = Counter()
+                      for card in cards:
+                          link_el = card.query_selector("a[href]")
+                          if link_el and link_el.get_attribute("href"):
+                              item["cards_with_link"] += 1
+
+                          title_el = card.query_selector(".listvip-item-title, .listtop-item-title")
+                          title = clean_text(title_el.inner_text()) if title_el else ""
+                          if title:
+                              item["cards_with_title"] += 1
+
+                          publisher = extract_alo_publisher(card)
+                          if publisher:
+                              item["publisher_values_found"] += 1
+
+                          for param in card.query_selector_all(".ads-params-multi[title]"):
+                              label = clean_text(param.get_attribute("title") or "")
+                              if label:
+                                  parameter_counts[label] += 1
+                          for row in card.query_selector_all(".ads-params-row"):
+                              label_el = row.query_selector(".ads-param-title")
+                              label = clean_text(label_el.inner_text()) if label_el else ""
+                              if label:
+                                  parameter_counts[label] += 1
+
+                          price_raw = extract_alo_param(card, "Цена")
+                          price_eur = None
+                          if price_raw:
+                              item["price_values_found"] += 1
+                              price_eur = to_eur(price_raw)
+                              if price_eur is not None:
+                                  item["valid_eur_prices"] += 1
+                              elif not re.search(
+                                  r"по\s+договаряне|при\s+запитване|не\s+е\s+посочена",
+                                  price_raw,
+                                  re.I,
+                              ):
+                                  item["unparseable_price"] += 1
+                          else:
+                              item["missing_price"] += 1
+
+                          area_raw = ""
+                          for label in area_labels:
+                              area_raw = extract_alo_param(card, label)
+                              if area_raw:
+                                  break
+                          area = extract_sqm(area_raw) or extract_sqm(title)
+                          if area is not None:
+                              item["area_values_found"] += 1
+
+                          type_raw = extract_alo_param(card, "Вид на имота")
+                          desc_el = card.query_selector(".listvip-desc, .listtop-desc")
+                          description = clean_text(strip_nav_junk(
+                              f"{title} | {desc_el.inner_text() if desc_el else ''}"
+                          ), 600)
+                          property_type = detect_type(f"{type_raw} {description}")
+                          if property_type:
+                              item["property_type_values_found"] += 1
+
+                          seller_counts[classify_alo_seller(publisher, description)] += 1
+
+                      item["seller_classifications"] = dict(seller_counts)
+                      item["parameter_labels"] = dict(parameter_counts.most_common(20))
+                  except Exception as exc:
+                      item["page_error"] = type(exc).__name__
+                  result["total_cards_seen"] += item["cards_seen"]
+                  result["categories"].append(item)
+                  print(json.dumps(item, ensure_ascii=False))
+
+              page.close()
+              context.close()
+              browser.close()
+
+          output = Path("validation-artifacts/alo-live-card-validation.json")
+          output.write_text(json.dumps(result, ensure_ascii=False, indent=2), encoding="utf-8")
+          print("ALO_17_CATEGORY_SUMMARY=" + json.dumps({
+              "category_count": result["category_count"],
+              "total_cards_seen": result["total_cards_seen"],
+              "pages_with_errors": sum(1 for x in result["categories"] if x["page_error"]),
+              "categories_with_zero_cards": [x["category"] for x in result["categories"] if x["cards_seen"] == 0 and not x["page_error"]],
+              "detail_pages_opened": result["detail_pages_opened"],
+              "phone_reveal_attempted": result["phone_reveal_attempted"],
+          }, ensure_ascii=False))
+          if all(x["page_error"] for x in result["categories"]):
+              raise SystemExit("All ALO category pages failed; live validation is inconclusive.")
+          PY
+
+      - name: Upload card-only validation report
+        if: always()
+        uses: actions/upload-artifact@v6
+        with:
+          name: alo-live-card-validation-17-categories
+          path: validation-artifacts/alo-live-card-validation.json
+          if-no-files-found: ignore
+          retention-days: 3

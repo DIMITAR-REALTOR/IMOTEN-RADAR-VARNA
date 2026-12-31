@@ -8,7 +8,7 @@ history-файловете в data/history/. Пуска се след всяко
 (Източник) и за всяка пази: първо и последно видяна дата, брой пъти
 видяна, дали е активна в последния обход, и дали цената е падала.
 Резултатът се вкарва в scripts/radar_shell.html (готовата страница с
-PIN-защита) на мястото на __RAW_DATA_JSON__ / __META_DATA_JSON__.
+криптиране с парола RADAR_PASSWORD) на мястото на __RAW_DATA_JSON__ / __META_DATA_JSON__.
 
 Ако страницата стане по-голяма от ~15 MB, описанията на обявите се
 съкращават допълнително и/или най-старите еднократно видени
@@ -24,6 +24,7 @@ from datetime import date
 import sys
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+from radar_crypto import lock_page, secret
 from scraper_safety import atomic_write_text
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -80,7 +81,7 @@ def build_raw_and_meta(
     # Snapshot files can include a run ID so same-day runs never overwrite
     # history. The first ten characters remain the calendar date.
     file_dates = [os.path.basename(fp)[len(prefix):len(prefix) + 10] for fp in files]
-    trend_months = set(sorted({fdate[:7] for fdate in file_dates})[-6:])
+    trend_months = set(sorted({fdate[:7] for fdate in file_dates})[-2:])
 
     listings = {}
     for fdate, fpath in zip(file_dates, files):
@@ -213,14 +214,6 @@ def fit_under_limit(raw, meta):
     """Намалява размера на raw-data, докато цялата страница се събере под MAX_BYTES."""
     with open(SHELL_PATH, encoding="utf-8") as fh:
         shell = fh.read()
-    dashboard_config_path = os.path.join(ROOT, "data", "radar_dashboard_config.json")
-    with open(dashboard_config_path, encoding="utf-8") as fh:
-        dashboard_config = json.load(fh)
-    shell = shell.replace(
-        "__DASHBOARD_CONFIG_JSON__",
-        json.dumps(dashboard_config, ensure_ascii=False, separators=(",", ":")),
-        1,
-    )
     placeholders = [
         "__RAW_DATA_JSON__",
         "__META_DATA_JSON__",
@@ -278,7 +271,7 @@ def main():
         .replace("__META_DATA_JSON__", meta_json, 1)
     )
     os.makedirs(os.path.dirname(OUT_PATH), exist_ok=True)
-    atomic_write_text(OUT_PATH, html)
+    atomic_write_text(OUT_PATH, lock_page(html, secret("RADAR_PASSWORD")))
     size_mb = os.path.getsize(OUT_PATH) / 1e6
     print(
         f"Радар генериран: {OUT_PATH} ({size_mb:.1f} MB, {kept}/{total} обяви, "

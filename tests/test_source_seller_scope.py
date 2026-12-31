@@ -7,6 +7,8 @@ from scripts.merge_scrape_partitions import site_is_complete
 
 
 class SourceSellerScopeTests(unittest.TestCase):
+    """Source scope and OLX pagination regression tests."""
+
     def olx_report(self, passes=None):
         return {
             "sites": {
@@ -49,6 +51,17 @@ class SourceSellerScopeTests(unittest.TestCase):
             "продажба/агенция": {"stop_reason": "край на резултатите"},
         })
         self.assertFalse(site_is_complete(report, "olx.bg", self.olx_frame()))
+
+    def test_olx_pagination_stops_when_page_repeats(self):
+        from scraper import olx_page_repeats
+        links = {"https://www.olx.bg/d/nedvizhimi-imoti/d-123"}
+        self.assertTrue(olx_page_repeats(links, set(links)))
+
+    def test_olx_pagination_does_not_stop_on_new_page(self):
+        from scraper import olx_page_repeats
+        first = {"https://www.olx.bg/d/nedvizhimi-imoti/d-123"}
+        second = {"https://www.olx.bg/d/nedvizhimi-imoti/d-456"}
+        self.assertFalse(olx_page_repeats(first, second))
 
     def test_imot_bg_keeps_private_agency_and_investor_builder_passes(self):
         self.assertEqual(

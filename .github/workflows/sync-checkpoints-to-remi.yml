@@ -37,6 +37,12 @@ jobs:
       - name: Install Python dependencies
         run: pip install -r requirements.txt
 
+      - name: Отключване на данните
+        env:
+          RADAR_DATA_KEY: ${{ secrets.RADAR_DATA_KEY }}
+        run: |
+          python radar_crypto.py open
+
       - name: Verify archived checkpoint directory
         env:
           CHECKPOINT_RUN_ID: ${{ inputs.checkpoint_run_id }}

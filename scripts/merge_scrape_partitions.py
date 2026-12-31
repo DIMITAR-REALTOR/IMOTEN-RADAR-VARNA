@@ -96,19 +96,21 @@ def merge_rows(frames):
         df["Източник"].map(site_from_link).map(SOURCE_PRIORITY).fillna(9)
     )
     df = df.sort_values("_source_priority", kind="stable")
-    df = df.drop_duplicates(subset=["Източник"], keep="first")
-    df["_description_key"] = (
-        df["Описание"].fillna("").astype(str).str[:50].str.lower().str.strip()
-    )
-    df = df.drop_duplicates(subset=["Цена", "_description_key"], keep="first")
-    df = df.drop(columns=["_description_key", "_source_priority"])
+    source_urls = df["Източник"].fillna("").astype(str).str.strip()
+    has_url = source_urls.ne("")
+    duplicate_url = pd.Series(False, index=df.index)
+    duplicate_url.loc[has_url] = source_urls.loc[has_url].duplicated(keep="first")
+    df = df.loc[~duplicate_url]
 
-    phone_key = df["Телефон"].fillna("").astype(str).str.split("|").str[0].str.strip()
-    has_phone = phone_key != ""
-    duplicate_phone = has_phone & pd.DataFrame(
-        {"phone": phone_key, "price": df["Цена"], "area": df["Площ_квм"]}
-    ).duplicated(keep="first")
-    df = df.loc[~duplicate_phone].reset_index(drop=True)
+    df["_description_exact"] = df["Описание"].fillna("").astype(str).str.strip()
+    valid_price = pd.to_numeric(df["Цена"], errors="coerce").gt(0)
+    duplicate_content = pd.Series(False, index=df.index)
+    duplicate_content.loc[valid_price] = df.loc[valid_price].duplicated(
+        subset=["Цена", "_description_exact"], keep="first"
+    )
+    df = df.loc[~duplicate_content]
+    df = df.drop(columns=["_description_exact", "_source_priority"])
+    # Телефонът е идентификатор на продавача, не на обявата.
 
     df["Цена"] = pd.to_numeric(df["Цена"], errors="coerce").astype("Int64")
     df["Площ_квм"] = pd.to_numeric(df["Площ_квм"], errors="coerce").astype("Int64")
@@ -129,14 +131,16 @@ def site_is_complete(report, site, frame):
     if int(entry.get("in_scope_listings", entry.get("listings", 0)) or 0) <= 0:
         return False
     if site == "olx.bg":
-        passes = entry.get("passes", {})
-        required_private_passes = {
+        # OLX is intentionally scoped to private sellers only. Agency price
+        # coverage is irrelevant and must not block a complete private snapshot.
+        required_passes = {
             "продажба/частно лице",
             "наем/частно лице",
         }
-        if not required_private_passes.issubset(passes):
+        passes = entry.get("passes", {})
+        if not required_passes.issubset(passes):
             return False
-        if any("агенция" in str(pass_name).lower() for pass_name in passes):
+        if any("/агенция" in pass_name for pass_name in passes):
             return False
     for pass_data in entry.get("passes", {}).values():
         if pass_data.get("limit_reached") or pass_data.get("timeouts") or pass_data.get("parse_errors"):

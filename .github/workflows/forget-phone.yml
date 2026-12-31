@@ -1,0 +1,50 @@
+name: Изтриване на телефон по искане
+
+# Номерът се слага в secret FORGET_PHONE, за да не се вижда в публичните логове.
+on:
+  workflow_dispatch:
+    inputs:
+      apply:
+        description: 'Изтрий (без отметка само показва колко записа са засегнати)'
+        type: boolean
+        default: false
+
+concurrency:
+  group: imoten-radar-daily-scrape
+  cancel-in-progress: false
+
+permissions:
+  contents: write
+
+jobs:
+  forget:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.11'
+      - run: pip install -r requirements.txt
+      - name: Изчистване
+        env:
+          FORGET_PHONE: ${{ secrets.FORGET_PHONE }}
+          RADAR_DATA_KEY: ${{ secrets.RADAR_DATA_KEY }}
+          RADAR_PASSWORD: ${{ secrets.RADAR_PASSWORD }}
+          APPLY: ${{ inputs.apply }}
+        run: |
+          if [[ "$APPLY" != "true" ]]; then
+            python phone_blocklist.py
+            exit 0
+          fi
+          python phone_blocklist.py --apply
+          python scripts/build_radar.py
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@github.com"
+          git add -- data/phone_blocklist.txt docs/index.html
+          find data -type f -name '*.enc' -print0 | xargs -0 -r git add -f --
+          # Старите некриптирани файлове, които още са в репото, също се изчистват.
+          git add -u -- data
+          git commit -m "data: remove a phone number on request"
+          git pull --rebase --autostash origin main
+          git push
