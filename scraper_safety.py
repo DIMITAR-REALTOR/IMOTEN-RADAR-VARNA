@@ -148,7 +148,7 @@ def atomic_write_csv(df, path):
     os.close(fd)
     try:
         df.to_csv(tmp_path, index=False, encoding="utf-8-sig")
-        os.replace(tmp_path, path)
+        os.replace(tmp_path, output_path)
     finally:
         if os.path.exists(tmp_path):
             os.unlink(tmp_path)

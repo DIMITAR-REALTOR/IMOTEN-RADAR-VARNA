@@ -11,6 +11,7 @@ from scraper_safety import (
     atomic_write_csv,
     build_report,
     cleanup_expired_photos,
+    mark_full_snapshot,
     record_page,
     record_pass_start,
     record_pass_stop,
@@ -46,6 +47,16 @@ class ScraperSafetyTests(unittest.TestCase):
             "Класификация_сигурна": "",
             "ID_обява": "abc123",
         } for _ in range(count)])
+
+    def test_mark_full_snapshot_writes_to_requested_output_path(self):
+        with tempfile.TemporaryDirectory() as temp_dir:
+            output = os.path.join(temp_dir, "last_full_snapshot.json")
+            mark_full_snapshot(output, self.base_df(7))
+            self.assertTrue(os.path.exists(output))
+            with open(output, encoding="utf-8") as handle:
+                payload = __import__("json").load(handle)
+            self.assertEqual(payload["listings"], 7)
+            self.assertIn("date", payload)
 
     def test_disabled_site_is_not_error(self):
         report = build_report({"olx.bg": False})
