@@ -177,7 +177,7 @@ jobs:
           python radar_crypto.py check
 
       - name: Scrape OLX.bg into a temporary partition
-        timeout-minutes: 60
+        timeout-minutes: 360
         env:
           MAX_PAGES: 20
           MAX_ALO_PAGES: 0

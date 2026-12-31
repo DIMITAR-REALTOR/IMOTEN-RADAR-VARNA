@@ -943,6 +943,21 @@ def olx_total_count(page) -> int | None:
     return None
 
 
+def olx_dynamic_page_limit(total_count: int | None, configured_limit: int, page_size: int = 40) -> int:
+    """Avoid truncating OLX results at an arbitrary page cap.
+
+    If OLX exposes its total, calculate the pages needed from the observed
+    first-page size. If it does not, keep paging to a high safety ceiling and
+    let the first genuinely empty page terminate the pass.
+    """
+    configured = max(1, int(configured_limit))
+    observed_page_size = max(1, int(page_size))
+    if total_count is None:
+        return max(configured, 2000)
+    required = (max(0, int(total_count)) + observed_page_size - 1) // observed_page_size
+    return max(configured, required + 1)
+
+
 def olx_price_url(base_url: str, price_range: tuple[int, int] | None) -> str:
     if price_range is None:
         return base_url
@@ -1162,6 +1177,19 @@ def scrape_olx(context, report=None) -> list[dict]:
                         break
 
                     cards = page.query_selector_all('[data-cy="l-card"]')
+                    if current_page == 1:
+                        advertised_total = olx_total_count(page)
+                        observed_page_size = len(cards) or 40
+                        calculated_limit = olx_dynamic_page_limit(
+                            advertised_total, pass_page_limit, observed_page_size
+                        )
+                        if calculated_limit > pass_page_limit:
+                            print(
+                                f"  OLX/{deal_label}: разширявам обхода до "
+                                f"{calculated_limit} страници "
+                                f"(OLX обявява {advertised_total} резултата)."
+                            )
+                            pass_page_limit = calculated_limit
                     if report is not None:
                         record_page(report, "olx.bg", pass_name, current_page,
                                     pass_page_limit, bool(cards))
