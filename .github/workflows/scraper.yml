@@ -45,6 +45,13 @@ jobs:
           pip install -r requirements.txt
           playwright install --with-deps chromium
 
+      - name: Проверка на ключовете
+        env:
+          RADAR_DATA_KEY: ${{ secrets.RADAR_DATA_KEY }}
+          RADAR_PASSWORD: ${{ secrets.RADAR_PASSWORD }}
+        run: |
+          python radar_crypto.py check
+
       - name: Scrape imot.bg and ALO.bg into a temporary partition
         timeout-minutes: 55
         env:
@@ -54,6 +61,8 @@ jobs:
           MAX_OLX_PAGES: 0
           MAX_OLX_PRIVATE_PAGES: 0
           MAX_OLX_PRIVATE_RENT_PAGES: 0
+          MAX_OLX_AGENCY_PAGES: 0
+          RADAR_DATA_KEY: ${{ secrets.RADAR_DATA_KEY }}
           SCRAPE_ALO: '1'
           SCRAPE_IMOT: '1'
           SCRAPE_OLX: '0'
@@ -90,9 +99,22 @@ jobs:
                                     f"limit={entry.get('limit_reached', False)}; "
                                     f"timeouts={entry.get('timeouts', 0)}; "
                                     f"parse errors={entry.get('parse_errors', 0)}\n")
+                      for deal, coverage in entry.get("agency_coverage", {}).items():
+                          summary.write(f"  - {deal}: {coverage.get('observed_unique', 0)} "
+                                        f"уникални / {coverage.get('root_total', 'неизвестен')} "
+                                        f"от OLX; verified={coverage.get('verified', False)}; "
+                                        f"{coverage.get('reason', '')}\n")
                   for error in report.get("errors", []):
                       summary.write(f"\n- ⚠️ {error}")
           PY
+
+      - name: Криптиране на non-OLX данните
+        if: always()
+        env:
+          RADAR_DATA_KEY: ${{ secrets.RADAR_DATA_KEY }}
+        run: |
+          python radar_crypto.py pack data/staging/non_olx.sealed data/staging/non_olx.csv
+          python radar_crypto.py pack data/staging/checkpoints-non_olx.sealed data/staging/checkpoints
 
       - name: Upload imot.bg + ALO.bg partition
         if: always()
@@ -100,10 +122,9 @@ jobs:
         with:
           name: scrape-non-olx
           path: |
-            data/staging/non_olx.csv
+            data/staging/non_olx.sealed
             data/staging/non_olx_report.json
           if-no-files-found: ignore
-          retention-days: 1
 
       - name: Upload non-OLX diagnostics
         if: always()
@@ -112,21 +133,15 @@ jobs:
           name: scraper-diagnostics-non-olx
           path: |
             data/staging/non_olx_report.json
-            data/alo_*_debug.png
-            data/alo_*_debug.html
-            data/imot_*_debug.png
-            data/imot_*_debug.html
           if-no-files-found: ignore
-          retention-days: 14
 
       - name: Upload non-OLX listing checkpoints
         if: always()
         uses: actions/upload-artifact@v6
         with:
           name: scrape-checkpoints-non-olx
-          path: data/staging/checkpoints/
+          path: data/staging/checkpoints-non_olx.sealed
           if-no-files-found: ignore
-          retention-days: 90
 
   scrape-olx:
     name: Обход OLX.bg (самостоятелен максимум)
@@ -154,15 +169,23 @@ jobs:
           pip install -r requirements.txt
           playwright install --with-deps chromium
 
+      - name: Проверка на ключовете
+        env:
+          RADAR_DATA_KEY: ${{ secrets.RADAR_DATA_KEY }}
+          RADAR_PASSWORD: ${{ secrets.RADAR_PASSWORD }}
+        run: |
+          python radar_crypto.py check
+
       - name: Scrape OLX.bg into a temporary partition
-        timeout-minutes: 350
+        timeout-minutes: 360
         env:
           MAX_PAGES: 20
           MAX_ALO_PAGES: 0
           MAX_IMOT_PAGES: 0
           MAX_OLX_PAGES: 25
-          MAX_OLX_PRIVATE_PAGES: 10
-          MAX_OLX_PRIVATE_RENT_PAGES: 15
+          MAX_OLX_PRIVATE_PAGES: 200
+          MAX_OLX_PRIVATE_RENT_PAGES: 200
+          RADAR_DATA_KEY: ${{ secrets.RADAR_DATA_KEY }}
           SCRAPE_ALO: '0'
           SCRAPE_IMOT: '0'
           SCRAPE_OLX: '1'
@@ -170,7 +193,10 @@ jobs:
           SCRAPE_STAGE_OUTPUT: data/staging/olx.csv
           SCRAPE_REPORT_PATH: data/staging/olx_report.json
           SCRAPE_CHECKPOINT_DIR: data/staging/checkpoints
-          OLX_FETCH_PHONES: '0'
+          OLX_FETCH_PHONES: '1'
+          OLX_EMAIL: ${{ secrets.OLX_EMAIL }}
+          OLX_PASSWORD: ${{ secrets.OLX_PASSWORD }}
+          OLX_STORAGE_STATE_B64: ${{ secrets.OLX_STORAGE_STATE_B64 }}
           PYTHONUNBUFFERED: '1'
           DROP_THRESHOLD_PERCENT: '30'
           MIN_LISTINGS: '50'
@@ -198,9 +224,22 @@ jobs:
                                     f"limit={entry.get('limit_reached', False)}; "
                                     f"timeouts={entry.get('timeouts', 0)}; "
                                     f"parse errors={entry.get('parse_errors', 0)}\n")
+                      for deal, coverage in entry.get("agency_coverage", {}).items():
+                          summary.write(f"  - {deal}: {coverage.get('observed_unique', 0)} "
+                                        f"уникални / {coverage.get('root_total', 'неизвестен')} "
+                                        f"от OLX; verified={coverage.get('verified', False)}; "
+                                        f"{coverage.get('reason', '')}\n")
                   for error in report.get("errors", []):
                       summary.write(f"\n- ⚠️ {error}")
           PY
+
+      - name: Криптиране на OLX данните
+        if: always()
+        env:
+          RADAR_DATA_KEY: ${{ secrets.RADAR_DATA_KEY }}
+        run: |
+          python radar_crypto.py pack data/staging/olx.sealed data/staging/olx.csv
+          python radar_crypto.py pack data/staging/checkpoints-olx.sealed data/staging/checkpoints
 
       - name: Upload OLX partition
         if: always()
@@ -208,10 +247,9 @@ jobs:
         with:
           name: scrape-olx
           path: |
-            data/staging/olx.csv
+            data/staging/olx.sealed
             data/staging/olx_report.json
           if-no-files-found: ignore
-          retention-days: 1
 
       - name: Upload OLX diagnostics
         if: always()
@@ -220,22 +258,18 @@ jobs:
           name: scraper-diagnostics-olx
           path: |
             data/staging/olx_report.json
-            data/olx_login_debug.png
-            data/olx_login_debug.html
           if-no-files-found: ignore
-          retention-days: 14
 
       - name: Upload OLX listing checkpoints
         if: always()
         uses: actions/upload-artifact@v6
         with:
           name: scrape-checkpoints-olx
-          path: data/staging/checkpoints/
+          path: data/staging/checkpoints-olx.sealed
           if-no-files-found: ignore
-          retention-days: 90
 
   archive-partial-checkpoints:
-    name: Архивиране на checkpoint-и при неуспешен обход
+    name: Криптиран архив на checkpoint-ите
     if: always()
     needs: [scrape-non-olx, scrape-olx]
     runs-on: ubuntu-latest
@@ -251,7 +285,7 @@ jobs:
         uses: actions/download-artifact@v7
         with:
           name: scrape-checkpoints-non-olx
-          path: data/scrape_checkpoints/run-${{ github.run_id }}/non_olx
+          path: data/staging/sealed
 
       - name: Download OLX checkpoints
         if: always()
@@ -259,18 +293,23 @@ jobs:
         uses: actions/download-artifact@v7
         with:
           name: scrape-checkpoints-olx
-          path: data/scrape_checkpoints/run-${{ github.run_id }}/olx
+          path: data/staging/sealed
 
-      - name: Archive partial listing data without replacing history
+      - name: Python 3.11
+        uses: actions/setup-python@v7
+        with:
+          python-version: '3.11'
+
+      - name: Install cryptography
+        run: pip install cryptography
+
+      - name: Archive listing data (encrypted) without replacing history
         env:
-          NON_OLX_RESULT: ${{ needs.scrape-non-olx.result }}
-          OLX_RESULT: ${{ needs.scrape-olx.result }}
+          RADAR_DATA_KEY: ${{ secrets.RADAR_DATA_KEY }}
         run: |
-          if [[ "$NON_OLX_RESULT" == "success" && "$OLX_RESULT" == "success" ]]; then
-            echo "Both scrape jobs succeeded; no partial checkpoint archive is needed."
-            exit 0
-          fi
           archive="data/scrape_checkpoints/run-${GITHUB_RUN_ID}"
+          python radar_crypto.py unpack data/staging/sealed/checkpoints-non_olx.sealed "$archive/non_olx"
+          python radar_crypto.py unpack data/staging/sealed/checkpoints-olx.sealed "$archive/olx"
           if ! find "$archive" -type f -name '*.jsonl' -print -quit 2>/dev/null | grep -q .; then
             echo "No parsed listing checkpoints were produced."
             exit 0
@@ -278,7 +317,9 @@ jobs:
           while IFS= read -r file; do
             gzip -n "$file"
           done < <(find "$archive" -type f -name '*.jsonl' -print)
-          git add -- "$archive"
+          mapfile -t files < <(find "$archive" -type f -name '*.jsonl.gz')
+          python radar_crypto.py seal "${files[@]}"
+          find "$archive" -type f -name '*.enc' -print0 | xargs -0 git add -f --
           changes="$(git diff --cached --name-status -- "$archive")"
           while IFS=$'\t' read -r status path; do
             [[ -z "$status" ]] && continue
@@ -288,13 +329,13 @@ jobs:
             fi
           done <<< "$changes"
           if git diff --cached --quiet -- "$archive"; then
-            echo "Partial checkpoints for run ${GITHUB_RUN_ID} are already archived."
+            echo "Checkpoints for run ${GITHUB_RUN_ID} are already archived."
             exit 0
           fi
           git config user.name "github-actions[bot]"
           git config user.email "github-actions[bot]@github.com"
-          git commit -m "data: archive partial scrape ${GITHUB_RUN_ID}"
-          git pull --rebase origin main
+          git commit -m "data: archive encrypted checkpoints ${GITHUB_RUN_ID}"
+          git pull --rebase --autostash origin main
           git push
 
   merge-and-publish:
@@ -350,6 +391,14 @@ jobs:
           name: scraper-diagnostics-olx
           path: data/staging/diagnostics_olx
 
+      - name: Отключване на данните
+        env:
+          RADAR_DATA_KEY: ${{ secrets.RADAR_DATA_KEY }}
+        run: |
+          python radar_crypto.py open
+          python radar_crypto.py unpack data/staging/non_olx.sealed data/staging
+          python radar_crypto.py unpack data/staging/olx.sealed data/staging
+
       - name: Merge, validate, and publish the full snapshot
         env:
           DROP_THRESHOLD_PERCENT: '30'
@@ -359,6 +408,8 @@ jobs:
         run: python -u scripts/merge_scrape_partitions.py
 
       - name: Генериране на радар (docs/index.html)
+        env:
+          RADAR_PASSWORD: ${{ secrets.RADAR_PASSWORD }}
         run: python -u scripts/build_radar.py
 
       - name: Upload final scraper diagnostics
@@ -368,17 +419,19 @@ jobs:
           name: scraper-diagnostics-final
           path: data/scrape_report.json
           if-no-files-found: ignore
-          retention-days: 14
 
       - name: Save CSV to repo
+        env:
+          RADAR_DATA_KEY: ${{ secrets.RADAR_DATA_KEY }}
         run: |
+          python radar_crypto.py seal
           git config user.name "github-actions[bot]"
           git config user.email "github-actions[bot]@github.com"
+          # Only encrypted copies of files with listings are ever staged.
           for path in \
-            data/properties_varna.csv \
-            data/history/ \
+            data/properties_varna.csv.enc \
             data/photos/ \
-            docs/ \
+            docs/index.html \
             data/manual_property_corrections.csv \
             data/last_full_snapshot.json \
             data/source_snapshot_status.json; do
@@ -386,15 +439,26 @@ jobs:
               git add -- "$path"
             fi
           done
+          find data/history -type f -name '*.csv.enc' -print0 | xargs -0 -r git add --
+          # Plaintext CSVs may remain in old commits, but never in the current public tree.
+          # Keep the working copies available for this run's REMI sync; remove only from Git index.
+          if [[ -f data/properties_varna.csv.enc ]]; then
+            git rm --cached --ignore-unmatch -- data/properties_varna.csv
+          else
+            echo "ERROR: encrypted current snapshot is missing; refusing to publish"
+            exit 1
+          fi
+          while IFS= read -r -d '' path; do
+            if [[ -f "${path}.enc" ]]; then
+              git rm --cached --ignore-unmatch -- "$path"
+            else
+              echo "ERROR: encrypted history counterpart is missing for $path"
+              exit 1
+            fi
+          done < <(find data/history -type f -name '*.csv' -print0)
           data_changes="$(git diff --cached --name-status -- data/)"
           if [[ -n "$data_changes" ]]; then
-            while IFS=$'\t' read -r status path; do
-              if [[ "$status" == "D" || "$status" == R* ]]; then
-                echo "ERROR: data is never deleted or renamed automatically; refusing $status $path"
-                exit 1
-              fi
-            done <<< "$data_changes"
-          fi
+            while IFS=
           photo_changes="$(git diff --cached --name-status -- data/photos/)"
           if [[ -n "$photo_changes" ]]; then
             while IFS=$'\t' read -r status path; do
@@ -406,18 +470,12 @@ jobs:
           fi
           history_changes="$(git diff --cached --name-status -- data/history/)"
           if [[ -n "$history_changes" ]]; then
-            while IFS=$'\t' read -r status path; do
-              if [[ "$status" != "A" ]]; then
-                echo "ERROR: data/history is append-only; refusing $status $path"
-                exit 1
-              fi
-            done <<< "$history_changes"
-          fi
+            while IFS=
           if git diff --cached --quiet; then
             echo "Няма промени за публикуване"
           else
             git commit -m "📊 Обяви $(date +'%d.%m.%Y')"
-            git pull --rebase origin main
+            git pull --rebase --autostash origin main
             git push
           fi
 
@@ -459,7 +517,7 @@ jobs:
         uses: actions/download-artifact@v7
         with:
           name: scrape-checkpoints-non-olx
-          path: data/staging/checkpoints
+          path: data/staging/sealed
 
       - name: Download OLX listing checkpoints
         if: always()
@@ -467,7 +525,300 @@ jobs:
         uses: actions/download-artifact@v7
         with:
           name: scrape-checkpoints-olx
-          path: data/staging/checkpoints
+          path: data/staging/sealed
+
+      - name: Отключване на данните
+        env:
+          RADAR_DATA_KEY: ${{ secrets.RADAR_DATA_KEY }}
+        run: |
+          python radar_crypto.py open
+          python radar_crypto.py unpack data/staging/sealed/checkpoints-non_olx.sealed data/staging/checkpoints
+          python radar_crypto.py unpack data/staging/sealed/checkpoints-olx.sealed data/staging/checkpoints
+
+      - name: Изпращане на запазените обяви и история в REMI
+        env:
+          REMI_API_URL: ${{ secrets.REMI_API_URL }}
+          REMI_INGESTION_SECRET: ${{ secrets.REMI_INGESTION_SECRET }}
+          REMI_IMPORT_HISTORY: ${{ inputs.import_history }}
+          REMI_CHECKPOINT_DIR: data/staging/checkpoints
+        run: python -u scripts/sync_to_remi.py
+\t' read -r status path; do
+              if [[ "$status" == "D" ]]; then
+                if [[ ! -f "${path}.enc" ]] || ! git ls-files --error-unmatch "${path}.enc" >/dev/null 2>&1; then
+                  echo "ERROR: refusing plaintext removal without staged encrypted copy: $path"
+                  exit 1
+                fi
+              elif [[ "$status" == R* ]]; then
+                echo "ERROR: data is never renamed automatically; refusing $status $path"
+                exit 1
+              fi
+            done <<< "$data_changes"
+          fi
+          photo_changes="$(git diff --cached --name-status -- data/photos/)"
+          if [[ -n "$photo_changes" ]]; then
+            while IFS=$'\t' read -r status path; do
+              if [[ "$status" != "A" ]]; then
+                echo "ERROR: saved photos are immutable; refusing $status $path"
+                exit 1
+              fi
+            done <<< "$photo_changes"
+          fi
+          history_changes="$(git diff --cached --name-status -- data/history/)"
+          if [[ -n "$history_changes" ]]; then
+            while IFS=$'\t' read -r status path; do
+              if [[ "$status" != "A" ]]; then
+                echo "ERROR: data/history is append-only; refusing $status $path"
+                exit 1
+              fi
+            done <<< "$history_changes"
+          fi
+          if git diff --cached --quiet; then
+            echo "Няма промени за публикуване"
+          else
+            git commit -m "📊 Обяви $(date +'%d.%m.%Y')"
+            git pull --rebase --autostash origin main
+            git push
+          fi
+
+      - name: Съдържане на обявите в REMI AI
+        env:
+          REMI_API_URL: ${{ secrets.REMI_API_URL }}
+          REMI_INGESTION_SECRET: ${{ secrets.REMI_INGESTION_SECRET }}
+          REMI_IMPORT_HISTORY: ${{ inputs.import_history }}
+        run: python -u scripts/sync_to_remi.py
+
+  sync-checkpoints-to-remi:
+    name: Изпращане на checkpoint-и към REMI при непълен run
+    if: >-
+      always() &&
+      (needs.scrape-non-olx.result != 'success' ||
+       needs.scrape-olx.result != 'success' ||
+       needs.merge-and-publish.result != 'success')
+    needs: [scrape-non-olx, scrape-olx, archive-partial-checkpoints, merge-and-publish]
+    runs-on: ubuntu-latest
+    timeout-minutes: 360
+    concurrency:
+      group: remi-market-ingestion
+      cancel-in-progress: false
+    steps:
+      - name: Checkout repo
+        uses: actions/checkout@v7
+
+      - name: Python 3.11
+        uses: actions/setup-python@v7
+        with:
+          python-version: '3.11'
+
+      - name: Install Python dependencies
+        run: pip install -r requirements.txt
+
+      - name: Download non-OLX listing checkpoints
+        if: always()
+        continue-on-error: true
+        uses: actions/download-artifact@v7
+        with:
+          name: scrape-checkpoints-non-olx
+          path: data/staging/sealed
+
+      - name: Download OLX listing checkpoints
+        if: always()
+        continue-on-error: true
+        uses: actions/download-artifact@v7
+        with:
+          name: scrape-checkpoints-olx
+          path: data/staging/sealed
+
+      - name: Отключване на данните
+        env:
+          RADAR_DATA_KEY: ${{ secrets.RADAR_DATA_KEY }}
+        run: |
+          python radar_crypto.py open
+          python radar_crypto.py unpack data/staging/sealed/checkpoints-non_olx.sealed data/staging/checkpoints
+          python radar_crypto.py unpack data/staging/sealed/checkpoints-olx.sealed data/staging/checkpoints
+
+      - name: Изпращане на запазените обяви и история в REMI
+        env:
+          REMI_API_URL: ${{ secrets.REMI_API_URL }}
+          REMI_INGESTION_SECRET: ${{ secrets.REMI_INGESTION_SECRET }}
+          REMI_IMPORT_HISTORY: ${{ inputs.import_history }}
+          REMI_CHECKPOINT_DIR: data/staging/checkpoints
+        run: python -u scripts/sync_to_remi.py
+\t' read -r status path; do
+              if [[ "$status" == "D" ]]; then
+                if [[ ! -f "${path}.enc" ]] || ! git ls-files --error-unmatch "${path}.enc" >/dev/null 2>&1; then
+                  echo "ERROR: refusing history plaintext removal without encrypted copy: $path"
+                  exit 1
+                fi
+              elif [[ "$status" != "A" ]]; then
+                echo "ERROR: data/history is append-only; refusing $status $path"
+                exit 1
+              fi
+            done <<< "$history_changes"
+          fi
+          if git diff --cached --quiet; then
+            echo "Няма промени за публикуване"
+          else
+            git commit -m "📊 Обяви $(date +'%d.%m.%Y')"
+            git pull --rebase --autostash origin main
+            git push
+          fi
+
+      - name: Съдържане на обявите в REMI AI
+        env:
+          REMI_API_URL: ${{ secrets.REMI_API_URL }}
+          REMI_INGESTION_SECRET: ${{ secrets.REMI_INGESTION_SECRET }}
+          REMI_IMPORT_HISTORY: ${{ inputs.import_history }}
+        run: python -u scripts/sync_to_remi.py
+
+  sync-checkpoints-to-remi:
+    name: Изпращане на checkpoint-и към REMI при непълен run
+    if: >-
+      always() &&
+      (needs.scrape-non-olx.result != 'success' ||
+       needs.scrape-olx.result != 'success' ||
+       needs.merge-and-publish.result != 'success')
+    needs: [scrape-non-olx, scrape-olx, archive-partial-checkpoints, merge-and-publish]
+    runs-on: ubuntu-latest
+    timeout-minutes: 360
+    concurrency:
+      group: remi-market-ingestion
+      cancel-in-progress: false
+    steps:
+      - name: Checkout repo
+        uses: actions/checkout@v7
+
+      - name: Python 3.11
+        uses: actions/setup-python@v7
+        with:
+          python-version: '3.11'
+
+      - name: Install Python dependencies
+        run: pip install -r requirements.txt
+
+      - name: Download non-OLX listing checkpoints
+        if: always()
+        continue-on-error: true
+        uses: actions/download-artifact@v7
+        with:
+          name: scrape-checkpoints-non-olx
+          path: data/staging/sealed
+
+      - name: Download OLX listing checkpoints
+        if: always()
+        continue-on-error: true
+        uses: actions/download-artifact@v7
+        with:
+          name: scrape-checkpoints-olx
+          path: data/staging/sealed
+
+      - name: Отключване на данните
+        env:
+          RADAR_DATA_KEY: ${{ secrets.RADAR_DATA_KEY }}
+        run: |
+          python radar_crypto.py open
+          python radar_crypto.py unpack data/staging/sealed/checkpoints-non_olx.sealed data/staging/checkpoints
+          python radar_crypto.py unpack data/staging/sealed/checkpoints-olx.sealed data/staging/checkpoints
+
+      - name: Изпращане на запазените обяви и история в REMI
+        env:
+          REMI_API_URL: ${{ secrets.REMI_API_URL }}
+          REMI_INGESTION_SECRET: ${{ secrets.REMI_INGESTION_SECRET }}
+          REMI_IMPORT_HISTORY: ${{ inputs.import_history }}
+          REMI_CHECKPOINT_DIR: data/staging/checkpoints
+        run: python -u scripts/sync_to_remi.py
+\t' read -r status path; do
+              if [[ "$status" == "D" ]]; then
+                if [[ ! -f "${path}.enc" ]] || ! git ls-files --error-unmatch "${path}.enc" >/dev/null 2>&1; then
+                  echo "ERROR: refusing plaintext removal without staged encrypted copy: $path"
+                  exit 1
+                fi
+              elif [[ "$status" == R* ]]; then
+                echo "ERROR: data is never renamed automatically; refusing $status $path"
+                exit 1
+              fi
+            done <<< "$data_changes"
+          fi
+          photo_changes="$(git diff --cached --name-status -- data/photos/)"
+          if [[ -n "$photo_changes" ]]; then
+            while IFS=$'\t' read -r status path; do
+              if [[ "$status" != "A" ]]; then
+                echo "ERROR: saved photos are immutable; refusing $status $path"
+                exit 1
+              fi
+            done <<< "$photo_changes"
+          fi
+          history_changes="$(git diff --cached --name-status -- data/history/)"
+          if [[ -n "$history_changes" ]]; then
+            while IFS=$'\t' read -r status path; do
+              if [[ "$status" != "A" ]]; then
+                echo "ERROR: data/history is append-only; refusing $status $path"
+                exit 1
+              fi
+            done <<< "$history_changes"
+          fi
+          if git diff --cached --quiet; then
+            echo "Няма промени за публикуване"
+          else
+            git commit -m "📊 Обяви $(date +'%d.%m.%Y')"
+            git pull --rebase --autostash origin main
+            git push
+          fi
+
+      - name: Съдържане на обявите в REMI AI
+        env:
+          REMI_API_URL: ${{ secrets.REMI_API_URL }}
+          REMI_INGESTION_SECRET: ${{ secrets.REMI_INGESTION_SECRET }}
+          REMI_IMPORT_HISTORY: ${{ inputs.import_history }}
+        run: python -u scripts/sync_to_remi.py
+
+  sync-checkpoints-to-remi:
+    name: Изпращане на checkpoint-и към REMI при непълен run
+    if: >-
+      always() &&
+      (needs.scrape-non-olx.result != 'success' ||
+       needs.scrape-olx.result != 'success' ||
+       needs.merge-and-publish.result != 'success')
+    needs: [scrape-non-olx, scrape-olx, archive-partial-checkpoints, merge-and-publish]
+    runs-on: ubuntu-latest
+    timeout-minutes: 360
+    concurrency:
+      group: remi-market-ingestion
+      cancel-in-progress: false
+    steps:
+      - name: Checkout repo
+        uses: actions/checkout@v7
+
+      - name: Python 3.11
+        uses: actions/setup-python@v7
+        with:
+          python-version: '3.11'
+
+      - name: Install Python dependencies
+        run: pip install -r requirements.txt
+
+      - name: Download non-OLX listing checkpoints
+        if: always()
+        continue-on-error: true
+        uses: actions/download-artifact@v7
+        with:
+          name: scrape-checkpoints-non-olx
+          path: data/staging/sealed
+
+      - name: Download OLX listing checkpoints
+        if: always()
+        continue-on-error: true
+        uses: actions/download-artifact@v7
+        with:
+          name: scrape-checkpoints-olx
+          path: data/staging/sealed
+
+      - name: Отключване на данните
+        env:
+          RADAR_DATA_KEY: ${{ secrets.RADAR_DATA_KEY }}
+        run: |
+          python radar_crypto.py open
+          python radar_crypto.py unpack data/staging/sealed/checkpoints-non_olx.sealed data/staging/checkpoints
+          python radar_crypto.py unpack data/staging/sealed/checkpoints-olx.sealed data/staging/checkpoints
 
       - name: Изпращане на запазените обяви и история в REMI
         env:

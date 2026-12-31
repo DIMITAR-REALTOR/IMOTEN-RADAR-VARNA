@@ -13,9 +13,11 @@ import sys
 import json
 import base64
 import requests
+from urllib.parse import urlencode
 from concurrent.futures import ThreadPoolExecutor
 from datetime import date
 from playwright.sync_api import sync_playwright, TimeoutError as PwTimeout
+from phone_blocklist import scrub_row
 from scraper_safety import (
     FINAL_COLUMNS,
     apply_manual_corrections,
@@ -53,21 +55,26 @@ MAX_OLX_PRIVATE_PAGES = int(os.environ.get("MAX_OLX_PRIVATE_PAGES", str(MAX_OLX_
 MAX_OLX_PRIVATE_RENT_PAGES = int(os.environ.get(
     "MAX_OLX_PRIVATE_RENT_PAGES", str(MAX_OLX_PRIVATE_PAGES)
 ))
+MAX_OLX_AGENCY_PAGES = int(os.environ.get("MAX_OLX_AGENCY_PAGES", str(MAX_OLX_PAGES)))
 MAX_ALO_PAGES = int(os.environ.get("MAX_ALO_PAGES", str(MAX_PAGES)))
 MAX_IMOT_PAGES = int(os.environ.get("MAX_IMOT_PAGES", str(MAX_PAGES)))
 SCRAPE_ALO = os.environ.get("SCRAPE_ALO", "1") == "1"
 SCRAPE_IMOT = os.environ.get("SCRAPE_IMOT", "1") == "1"
 SCRAPE_OLX = os.environ.get("SCRAPE_OLX", "1") == "1"
 OLX_FETCH_PHONES = os.environ.get("OLX_FETCH_PHONES", "0") == "1"
+OLX_SELLER_PASSES = (("private", "частно лице"),)
 # imot.bg по подразбиране взима само краткото резюме от страницата със списъка
 # (по-бързо, по-малко риск от блокиране). Ако се включи, за всяка обява се
 # отваря и детайлната страница за по-пълно описание — по-бавно и със селектори,
 # които не са тествани "на живо" (виж README, "Известни ограничения").
 IMOT_FETCH_FULL_DESC = os.environ.get("IMOT_FETCH_FULL_DESC", "0") == "1"
 HISTORY_DIR  = "data/history"
-BGN_TO_EUR   = 1.95583
+# BGN is deliberately not converted; only explicit EUR values are comparable.
 
-PHONE_RE  = re.compile(r'(?<!\d)(?:\+359[\s\-]?|0)\d(?:[\s\-]?\d){8}(?!\d)')
+PHONE_RE = re.compile(r'(?<!\d)(?:\+359|00359|359|0)[\s()./-]*(?:\d[\s()./-]*){8,9}(?!\d)')
+PHONE_CANDIDATE_RE = re.compile(r'(?<!\d)(?:\+|00)?(?:359|0)[\s()./-]*(?:\d[\s()./-]*){7,11}(?!\d)')
+PHONE_VALID_RE = re.compile(
+    r'(?<!\d)(?:(?:\+|00)?359[\s()./-]*(?:\(0\)[\s()./-]*)?|0)[2-9](?:[\s()./-]*\d){8}(?!\d)')
 URGENT_RE = re.compile(r'спешно|бързо|намалена\s+цена|веднага', re.I)
 
 PROPERTY_TYPES = {
@@ -120,7 +127,7 @@ INVESTOR_RE = re.compile(
 # Име на фирма-подател, съдържащо "инвест"/"строй"/"строител"/"билдинг" И
 # разпознато вече като фирма (AGENCY_WORDS) — типично за строителни фирми,
 # продаващи директно (напр. "ХОУМ ВАРНА ЕООД", "СТИНЕКС ИНВЕСТ ЕООД").
-INVESTOR_COMPANY_RE = re.compile(r'инвест|строй|строител|билдинг|девелъп', re.I)
+INVESTOR_COMPANY_RE = re.compile(r'инвест|строй|строител|билдинг|девелъп|building|build|develop', re.I)
 
 
 def is_new_build(text: str) -> bool:
@@ -136,12 +143,92 @@ def is_new_build(text: str) -> bool:
     return False
 
 
+ALO_COMPANY_RE = re.compile(
+    r'\b(?:еоод|оод|ад|ет|ltd|llc|inc|gmbh)\b|имоти|недвижими|agency|properties|'
+    r'real\s+estate|building|builders?|develop(?:er|ment)|инвест|строител|строй',
+    re.I,
+)
+ALO_PRIVATE_RE = re.compile(
+    r'от\s+собственик|собственик(?:ът)?\s+продава|директно\s+от\s+собственик|'
+    r'частно\s+лице|без\s+посредник',
+    re.I,
+)
+ALO_PUBLISHER_DATE_RE = re.compile(
+    r'^(?:от\s+днес|днес|вчера|преди\s+\d+|\d+\s+'
+    r'(?:минут\w*|час\w*|ден\w*|дни|седмиц\w*|месец\w*))$',
+    re.I,
+)
+
+
 def is_from_investor(text: str, publisher: str = "") -> bool:
     if INVESTOR_RE.search(text or ""):
         return True
-    if publisher and INVESTOR_COMPANY_RE.search(publisher) and AGENCY_WORDS.search(publisher):
+    if publisher and INVESTOR_COMPANY_RE.search(publisher) and (
+        AGENCY_WORDS.search(publisher) or ALO_COMPANY_RE.search(publisher)
+    ):
         return True
     return False
+
+
+def classify_alo_seller(publisher: str, listing_text: str) -> str:
+    """Класифицира само при достатъчен сигнал; иначе връща неизвестен продавач."""
+    publisher = clean_text(publisher)
+    listing_text = clean_text(listing_text)
+    if (
+        (publisher and (AGENCY_WORDS.search(publisher) or ALO_COMPANY_RE.search(publisher)))
+        or INVESTOR_RE.search(listing_text)
+    ):
+        return "агенция"
+    if ALO_PRIVATE_RE.search(listing_text):
+        return "частно лице"
+    return "неидентифициран"
+
+
+def extract_alo_publisher(card) -> str:
+    """Извлича името на подателя, като пропуска VIP датата/етикета за актуалност."""
+    publisher_el = card.query_selector(".listvip-publisher, .listtop-publisher")
+    if not publisher_el:
+        return ""
+    for span in publisher_el.query_selector_all("span"):
+        value = clean_text(span.inner_text())
+        classes = (span.get_attribute("class") or "").lower()
+        if not value or "ad-fresh" in classes or ALO_PUBLISHER_DATE_RE.match(value):
+            continue
+        return value
+    for line in publisher_el.inner_text().splitlines():
+        value = clean_text(line)
+        if value and not ALO_PUBLISHER_DATE_RE.match(value):
+            return value
+    return ""
+
+
+def extract_alo_param(card, label: str) -> str:
+    """Чете параметър от новия и стария ALO layout с нормализирани етикети."""
+    aliases = {
+        "Цена": {"цена", "месечен наем", "наем/аренда", "цена на имота"},
+        "Квадратура": {"квадратура", "площ (кв.м)", "рзп", "площ"},
+        "за кв.м": {"за кв.м", "цена за кв.м", "цена/кв.м"},
+    }
+    wanted = aliases.get(label, {label.casefold()})
+    def normalized(value):
+        return re.sub(r"\s+", " ", clean_text(value).replace(":", "")).casefold()
+    for element in card.query_selector_all(".ads-params-multi[title]"):
+        raw_label = element.get_attribute("title") or ""
+        if normalized(raw_label) not in wanted:
+            continue
+        value_el = element.query_selector(".price_nowrap")
+        value = clean_text(value_el.inner_text() if value_el else element.inner_text())
+        raw = clean_text(raw_label)
+        return re.sub(r"^" + re.escape(raw) + r"\s*:?\s*", "", value, flags=re.I)
+    for row in card.query_selector_all(".ads-params-row"):
+        label_el = row.query_selector(".ads-param-title")
+        value_el = row.query_selector(".ads-params-cell")
+        if not label_el or not value_el or normalized(label_el.inner_text()) not in wanted:
+            continue
+        return clean_text(value_el.inner_text())
+    return ""
+
+
 
 # ── "Боклук" текст, който понякога се прихваща заедно с описанието ──
 # (навигация/категории на сайта — напр. "Бизнеси, Стаи, Услуги"), когато
@@ -166,14 +253,54 @@ def rand_sleep(a=1.2, b=3.0):
     time.sleep(random.uniform(a, b))
 
 
+def normalize_phone(raw: str) -> str | None:
+    text = (raw or "").replace("tel:", "").replace("TEL:", "")
+    text = re.sub(r"((?:\+|00)?359[\s()./-]*)\(0\)", r"\1", text)
+    digits = re.sub(r"\D", "", text)
+    if digits.startswith("00"):
+        digits = digits[2:]
+    if digits.startswith("359") and len(digits) == 12:
+        digits = "0" + digits[3:]
+    if len(digits) == 10 and digits[0] == "0" and digits[1] in "23456789":
+        return "+359" + digits[1:]
+    return None
+
+
 def clean_phone(raw: str) -> str:
-    return re.sub(r'[\s\-\(\)]', '', raw).replace("tel:", "")
+    normalized = normalize_phone(raw)
+    if normalized:
+        return normalized
+    return re.sub(r"[\s\-()./]", "", (raw or "")).replace("tel:", "")
+
+
+def extract_phone_data(text: str) -> dict[str, str]:
+    raw_values = []
+    normalized_values = []
+    needs_review = False
+    text = text or ""
+    valid = list(PHONE_VALID_RE.finditer(text))
+    # Invalid-looking candidates are searched only outside the valid numbers,
+    # so trailing text ("... 2 стаи") cannot swallow a real phone.
+    rest = PHONE_VALID_RE.sub(" | ", text)
+    for match in valid + list(PHONE_CANDIDATE_RE.finditer(rest)):
+        raw = match.group(0).strip()
+        if raw and raw not in raw_values:
+            raw_values.append(raw)
+        normalized = normalize_phone(raw)
+        if normalized:
+            if normalized not in normalized_values:
+                normalized_values.append(normalized)
+        else:
+            needs_review = True
+    return {
+        "normalized": " | ".join(normalized_values),
+        "raw": " | ".join(raw_values),
+        "needs_review": "YES" if needs_review else "",
+    }
 
 
 def extract_phones(text: str) -> str:
-    found = PHONE_RE.findall(text or "")
-    cleaned = list(dict.fromkeys(clean_phone(p) for p in found))
-    return " | ".join(cleaned)
+    return extract_phone_data(text)["normalized"]
 
 
 def clean_text(text: str, limit: int | None = None) -> str:
@@ -341,34 +468,43 @@ def site_from_link(link: str) -> str:
 
 
 def to_eur(price_str: str) -> int | None:
+    """Връща само изрично посочена EUR стойност; никога не конвертира BGN."""
     if not price_str:
         return None
-    s = str(price_str).replace(" ", "").replace("\xa0", "")
-    m = re.search(r'([\d]+(?:[.,]\d+)?)', s)
-    if not m:
+    raw = str(price_str).replace("\xa0", " ")
+    eur_matches = list(re.finditer(
+        r'(?<![\d])([\d][\d\s.,]*)(?=\s*(?:€|EUR|евро)(?=\s|$|[^\w]))|'
+        r'(?:(?:€|EUR|евро)\s*)([\d][\d\s.,]*)',
+        raw, re.I,
+    ))
+    if not eur_matches:
         return None
+    token = next((m.group(1) or m.group(2) for m in eur_matches if m.group(1) or m.group(2)), "")
+    token = re.sub(r"\s+", "", token).replace(",", ".")
+    if re.fullmatch(r"\d{1,3}(?:\.\d{3})+", token):
+        token = token.replace(".", "")
     try:
-        val = float(m.group(1).replace(",", "."))
-        if "лв" in s or "BGN" in s:
-            val = val / BGN_TO_EUR
-        return int(round(val))
-    except Exception:
+        value = float(token)
+        return int(round(value)) if value > 0 else None
+    except (TypeError, ValueError, OverflowError):
         return None
 
 
 def extract_sqm(text: str) -> int | None:
-    patterns = [
-        r'(\d{1,4}(?:[.,]\d{1,2})?)\s*(?:кв\.?\s*м\.?|квм|m2|m²|sq\.?\s*m)',
-        r'(?:площ|застроена\s+площ|квадратура)\D{0,20}(\d{1,4}(?:[.,]\d{1,2})?)',
+    """Взема чиста площ само при изричен етикет; не подменя с РЗП/ЗП/обща площ."""
+    raw = str(text or "")
+    clean_patterns = [
+        r'(?:чиста\s+(?:застроена\s+)?площ|чзп|ч\.\s*з\.\s*п\.)\D{0,24}(\d{1,4}(?:[.,]\d{1,2})?)',
+        r'(\d{1,4}(?:[.,]\d{1,2})?)\s*(?:кв\.?\s*м\.?|квм|m2|m²|sq\.?\s*m)\s*(?:чиста\s+площ|чзп)',
     ]
-    for pattern in patterns:
-        m = re.search(pattern, text or "", re.I)
-        if m:
+    for pattern in clean_patterns:
+        match = re.search(pattern, raw, re.I)
+        if match:
             try:
-                value = float(m.group(1).replace(",", "."))
+                value = float(match.group(1).replace(",", "."))
                 if 5 <= value <= 50000:
                     return int(round(value))
-            except Exception:
+            except (TypeError, ValueError, OverflowError):
                 pass
     return None
 
@@ -648,11 +784,29 @@ def save_debug_page(page, name: str):
         pass
 
 
-def reveal_phone(page) -> str:
-    before = page.inner_text("body")
-    phone = extract_phones(before)
-    if phone:
-        return phone
+SELLER_PHONE_SELECTORS = (
+    '[data-testid="seller-phone-number"]',
+    'a[href^="tel:"], [class*="phone"]',
+)
+
+
+def seller_phone_data(page) -> dict[str, str] | None:
+    """Phones from the seller's own element, most specific selector first."""
+    for selector in SELLER_PHONE_SELECTORS:
+        text = " | ".join(
+            f"{el.get_attribute('href') or ''} | {el.inner_text() or ''}"
+            for el in page.query_selector_all(selector)
+        )
+        data = extract_phone_data(text.replace("tel:", " "))
+        if data["normalized"]:
+            return data
+    return None
+
+
+def reveal_phone(page) -> dict[str, str]:
+    data = seller_phone_data(page)
+    if data:
+        return data
 
     click_first(page, [
         'button:has-text("Виж номера")',
@@ -686,15 +840,7 @@ def reveal_phone(page) -> str:
     ], timeout=2500)
     rand_sleep(1.5, 2.5)
 
-    phone_el = page.query_selector('[data-testid="seller-phone-number"], a[href^="tel:"]')
-    if phone_el:
-        href = phone_el.get_attribute("href") or ""
-        text = phone_el.inner_text() or ""
-        phone = extract_phones(f"{href} {text}")
-        if phone:
-            return phone
-
-    return extract_phones(page.inner_text("body"))
+    return seller_phone_data(page) or extract_phone_data(page.inner_text("body"))
 
 
 def is_private(text: str) -> bool:
@@ -720,7 +866,179 @@ OLX_DEAL_PASSES = [
     ("naemi", "наем"),
 ]
 
-OLX_SELLER_PASSES = (("private", "частно лице"),)
+OLX_MAX_PRICE_EUR = 100_000_000
+OLX_SAFE_RESULT_COUNT_PER_PART = 960
+
+
+def _iter_total_elements(obj):
+    """Yield every totalElements value found anywhere in a JSON structure."""
+    if isinstance(obj, dict):
+        for key, value in obj.items():
+            if key == "totalElements":
+                yield value
+            else:
+                yield from _iter_total_elements(value)
+    elif isinstance(obj, list):
+        for item in obj:
+            yield from _iter_total_elements(item)
+
+
+def olx_total_count(page) -> int | None:
+    """Read OLX's result total from window.__PRERENDERED_STATE__
+    totalElements, falling back to the visible-text regex.
+
+    When several totalElements values exist, prefer listing.listing.totalElements.
+    """
+    try:
+        content = page.content(timeout=5000)
+    except Exception:
+        content = ""
+    if content:
+        m = re.search(r'window\.__PRERENDERED_STATE__\s*=\s*(".*?");', content, re.S)
+        if m:
+            try:
+                decoded = json.loads(m.group(1))
+            except ValueError:
+                decoded = None
+            if isinstance(decoded, str):
+                try:
+                    state = json.loads(decoded)
+                except ValueError:
+                    state = None
+            else:
+                state = decoded
+            if isinstance(state, dict):
+                listing_block = state.get("listing")
+                inner = (
+                    listing_block.get("listing")
+                    if isinstance(listing_block, dict)
+                    else None
+                )
+                candidates = []
+                if isinstance(inner, dict) and "totalElements" in inner:
+                    candidates.append(inner["totalElements"])
+                candidates.extend(_iter_total_elements(state))
+                for value in candidates:
+                    try:
+                        return int(value)
+                    except (TypeError, ValueError):
+                        continue
+    try:
+        lines = page.locator("body").inner_text(timeout=5000).splitlines()[:35]
+    except Exception:
+        return None
+    number = r"([0-9][0-9\s\u00a0.,]*)"
+    patterns = (
+        re.compile(rf"(?:\d+\s*[-–]\s*\d+\s+)?(?:от|of)\s*{number}\s*(?:обяв\w*|резултат\w*|ads|results)?\s*$", re.I),
+        re.compile(rf"{number}\s+(?:обяви|обяви общо|резултата|резултати|ads|results)\b", re.I),
+    )
+    for line in lines:
+        for pattern in patterns:
+            match = pattern.search(line.strip())
+            if not match:
+                continue
+            digits = re.sub(r"\D", "", match.group(1))
+            if digits:
+                return int(digits)
+    return None
+
+
+def olx_page_links(cards) -> set[str]:
+    """Return stable listing URLs for a page, used to detect broken pagination."""
+    links = set()
+    for card in cards:
+        try:
+            link_el = card.query_selector('a[href*="/d/"]')
+            link = link_el.get_attribute("href") if link_el else ""
+            if link:
+                links.add(link if link.startswith("http") else "https://www.olx.bg" + link)
+        except Exception:
+            continue
+    return links
+
+
+def olx_page_repeats(previous_links: set[str], current_links: set[str]) -> bool:
+    return bool(previous_links) and bool(current_links) and previous_links == current_links
+
+
+def olx_price_url(base_url: str, price_range: tuple[int, int] | None) -> str:
+    if price_range is None:
+        return base_url
+    lower, upper = price_range
+    query = urlencode({
+        "search[filter_float_price:from]": lower,
+        "search[filter_float_price:to]": upper,
+    })
+    return f"{base_url}&{query}"
+
+
+def plan_olx_agency_price_ranges(page, base_url: str, page_limit: int):
+    """Probe OLX totals and recursively split only oversized agency searches."""
+    threshold = min(OLX_SAFE_RESULT_COUNT_PER_PART, max(1, int(page_limit * 40 * 0.8)))
+    try:
+        page.goto(base_url, wait_until="domcontentloaded", timeout=30000)
+        root_total = olx_total_count(page)
+        rand_sleep(0.5, 1)
+    except PwTimeout:
+        return [None], {"verified": False, "reason": "Не успях да прочета общия брой от OLX."}
+    if root_total is None:
+        return [None], {"verified": False, "reason": "OLX не показа разпознаваем общ брой обяви."}
+    if root_total <= threshold:
+        return [None], {
+            "verified": True,
+            "root_total": root_total,
+            "covered_total": root_total,
+            "parts": 1,
+            "reason": "Търсенето е под безопасния праг; ценово разделяне не е нужно.",
+        }
+
+    leaves = []
+    probes = 0
+    failed = []
+
+    def visit(lower: int, upper: int):
+        nonlocal probes
+        query_url = olx_price_url(base_url, (lower, upper))
+        try:
+            page.goto(query_url, wait_until="domcontentloaded", timeout=30000)
+            total = olx_total_count(page)
+            rand_sleep(0.5, 1)
+        except PwTimeout:
+            total = None
+        probes += 1
+        if total is None:
+            failed.append(f"OLX не показа брой за диапазона {lower}-{upper} EUR")
+            return
+        if total <= threshold:
+            leaves.append(((lower, upper), total))
+            return
+        if lower >= upper:
+            failed.append(f"Диапазонът {lower}-{upper} EUR остава над безопасния праг")
+            return
+        middle = (lower + upper) // 2
+        visit(lower, middle)
+        visit(middle + 1, upper)
+
+    visit(0, OLX_MAX_PRICE_EUR)
+    covered_total = sum(total for _, total in leaves)
+    gap_percent = abs(covered_total - root_total) / root_total * 100 if root_total else 0
+    verified = bool(leaves) and not failed and gap_percent <= 2
+    reason = "; ".join(failed)
+    if not reason and gap_percent > 2:
+        reason = (
+            f"Сборът на ценовите диапазони ({covered_total}) се различава от "
+            f"общия брой на OLX ({root_total}) с {gap_percent:.1f}% — възможни са "
+            "обяви без цена или припокриващи се/неподдържани филтри."
+        )
+    return [price_range for price_range, _ in leaves], {
+        "verified": verified,
+        "root_total": root_total,
+        "covered_total": covered_total,
+        "parts": len(leaves),
+        "probes": probes,
+        "gap_percent": round(gap_percent, 2),
+        "reason": reason,
+    }
 
 
 def scrape_olx(context, report=None) -> list[dict]:
@@ -811,13 +1129,11 @@ def scrape_olx(context, report=None) -> list[dict]:
             print(f"  OLX login грешка: {e}")
             print(f"  OLX login debug: data/olx_login_debug.png и data/olx_login_debug.html")
 
-    # OLX се обхожда само през филтъра за частни лица.
-    # Агенционните обяви се събират единствено от imot.bg.
+    # OLX се обхожда единствено през private потока.
     for deal_path, deal_label in OLX_DEAL_PASSES:
         for private_business_qs, seller_label in OLX_SELLER_PASSES:
             pass_page_limit = (
-                MAX_OLX_PRIVATE_RENT_PAGES
-                if deal_label == "наем"
+                MAX_OLX_PRIVATE_RENT_PAGES if deal_label == "наем"
                 else MAX_OLX_PRIVATE_PAGES
             )
             if pass_page_limit < 1:
@@ -827,144 +1143,194 @@ def scrape_olx(context, report=None) -> list[dict]:
                 f"?currency=EUR&search%5Bprivate_business%5D={private_business_qs}"
                 "&search%5Border%5D=created_at:desc"
             )
-            pass_name = f"{deal_label}/{seller_label}"
-            if report is not None:
-                record_pass_start(report, "olx.bg", pass_name)
-            current_page = 1
-            while current_page <= pass_page_limit:
-                url = base_search_url if current_page == 1 else f"{base_search_url}&page={current_page}"
-                print(f"  OLX/{deal_label}/{seller_label} стр.{current_page}")
-                try:
-                    page.goto(url, wait_until="domcontentloaded", timeout=30000)
-                    # Скрол за lazy load
-                    page.evaluate("window.scrollTo(0, document.body.scrollHeight/2)")
-                    rand_sleep(0.5, 1)
-                    page.evaluate("window.scrollTo(0, document.body.scrollHeight)")
-                    rand_sleep(1, 2)
-                except PwTimeout:
-                    print("  OLX: timeout")
-                    if report is not None:
-                        record_timeout(report, "olx.bg", pass_name, "timeout при зареждане на страница")
-                    break
+            price_plan = [None]
+            coverage = {"verified": True}
+            if seller_label == "агенция":
+                price_plan, coverage = plan_olx_agency_price_ranges(
+                    page, base_search_url, pass_page_limit
+                )
+                if not coverage.get("verified"):
+                    print(f"  OLX/{deal_label}/агенция: диапазоните не са потвърдени: "
+                          f"{coverage.get('reason', 'неизвестна причина')}")
 
-                cards = page.query_selector_all('[data-cy="l-card"]')
+            deal_rows_start = len(rows)
+            for part_index, price_range in enumerate(price_plan, start=1):
+                base_url = olx_price_url(base_search_url, price_range)
+                pass_name = f"{deal_label}/{seller_label}"
+                if price_range is not None:
+                    lower, upper = price_range
+                    pass_name += f"/цена-{lower}-{upper}"
                 if report is not None:
-                    record_page(report, "olx.bg", pass_name, current_page,
-                                pass_page_limit, bool(cards))
-                    checkpoint_report(report, SCRAPE_REPORT_PATH)
-                if not cards:
-                    if report is not None:
-                        record_pass_stop(report, "olx.bg", pass_name,
-                                         "празна първа страница" if current_page == 1 else "край на резултатите")
-                    # Спираме само когато страницата реално няма карти — не
-                    # разчитаме на бутона "напред" (виж бележката за imot.bg
-                    # по-долу: понякога липсва в отговора към бота дори когато
-                    # следваща страница има резултати; същият риск важи и тук).
-                    break
-
-                for card in cards:
+                    record_pass_start(report, "olx.bg", pass_name)
+                current_page = 1
+                previous_page_links = set()
+                while True:
+                    url = base_url if current_page == 1 else f"{base_url}&page={current_page}"
+                    print(f"  OLX/{deal_label}/{seller_label} стр.{current_page}")
                     try:
-                        link_el = card.query_selector('a[href*="/d/"]')
-                        link = link_el.get_attribute("href") if link_el else ""
-                        if not link:
+                        page.goto(url, wait_until="domcontentloaded", timeout=30000)
+                        # Скрол за lazy load
+                        page.evaluate("window.scrollTo(0, document.body.scrollHeight/2)")
+                        rand_sleep(0.5, 1)
+                        page.evaluate("window.scrollTo(0, document.body.scrollHeight)")
+                        rand_sleep(1, 2)
+                    except PwTimeout:
+                        print("  OLX: timeout")
+                        if report is not None:
+                            record_timeout(report, "olx.bg", pass_name, "timeout при зареждане на страница")
+                        break
+
+                    cards = page.query_selector_all('[data-cy="l-card"]')
+                    page_links = olx_page_links(cards)
+                    if olx_page_repeats(previous_page_links, page_links):
+                        print(f"  OLX/{deal_label}: страницата се повтаря — спирам, за да избегна дублиране.")
+                        if report is not None:
+                            record_pass_stop(report, "olx.bg", pass_name, "повтаряща се страница")
+                        break
+                    if page_links:
+                        previous_page_links = page_links
+                    if report is not None:
+                        record_page(report, "olx.bg", pass_name, current_page,
+                                    10**9, bool(cards))
+                        checkpoint_report(report, SCRAPE_REPORT_PATH)
+                    if not cards:
+                        if report is not None:
+                            record_pass_stop(report, "olx.bg", pass_name,
+                                             "празна първа страница" if current_page == 1 else "край на резултатите")
+                        # Спираме само когато страницата реално няма карти — не
+                        # разчитаме на бутона "напред" (виж бележката за imot.bg
+                        # по-долу: понякога липсва в отговора към бота дори когато
+                        # следваща страница има резултати; същият риск важи и тук).
+                        break
+
+                    for card in cards:
+                        try:
+                            link_el = card.query_selector('a[href*="/d/"]')
+                            link = link_el.get_attribute("href") if link_el else ""
+                            if not link:
+                                if report is not None:
+                                    record_parse_error(report, "olx.bg", pass_name)
+                                continue
+                            if not link.startswith("http"):
+                                link = "https://www.olx.bg" + link
+
+                            title_el = card.query_selector('[data-cy="ad-card-title"]')
+                            title = title_el.inner_text().strip() if title_el else ""
+
+                            price_el = card.query_selector('[data-testid="ad-price"]')
+                            price_raw = price_el.inner_text().strip() if price_el else ""
+
+                            loc_el = card.query_selector('[data-testid="location-date"]')
+                            loc_raw = loc_el.inner_text().strip() if loc_el else ""
+                            loc, date_raw = parse_olx_location_date(loc_raw)
+
+                            img_el = card.query_selector("img[src]")
+                            img = img_el.get_attribute("src") if img_el else ""
+
+                            eur = to_eur(price_raw)
+
+                            phone = ""
+                            phone_original = ""
+                            phone_needs_review = ""
+                            sqm = None
+                            desc_full = title
+                            try:
+                                detail = context.new_page()
+                                detail.goto(link, wait_until="domcontentloaded", timeout=20000)
+                                rand_sleep(1, 2)
+
+                                detail_text = detail.inner_text("body")
+                                sqm = extract_sqm(f"{title} {detail_text}")
+
+                                # Детайлната страница съдържа изписаната от OLX локация.
+                                # Предпочитаме я пред текста на картата, който често е съкратен.
+                                detail_loc_el = detail.query_selector('[data-testid="location-date"]')
+                                if detail_loc_el:
+                                    detail_loc, detail_date = parse_olx_location_date(detail_loc_el.inner_text())
+                                    if detail_loc:
+                                        loc = detail_loc
+                                    if detail_date:
+                                        date_raw = detail_date
+
+                                # Забележка: тук НЕ ползваме широк ':has-text("Описание")' селектор —
+                                # той понякога захваща цялото меню/навигацията на страницата вместо
+                                # само описанието на обявата (оттам "Бизнеси, Стаи, Услуги" боклук в текста).
+                                desc_el = detail.query_selector('[data-cy="ad_description"], [data-testid="ad-description"]')
+                                if desc_el:
+                                    desc_full = clean_text(strip_nav_junk(f"{title} | {desc_el.inner_text()}"), 600)
+
+                                # Телефон — само ако сме влезли в акаунт
+                                if olx_logged_in:
+                                    phone_data = reveal_phone(detail)
+                                    phone = phone_data["normalized"]
+                                    phone_original = phone_data["raw"]
+                                    phone_needs_review = phone_data["needs_review"]
+
+                                detail.close()
+                            except Exception:
+                                pass
+
+                            ppm = round(eur / sqm, 2) if eur and sqm else None
+
+                            row = {
+                                "Цена":        eur,
+                                "Площ_квм":   sqm,
+                                "Цена_на_квм": ppm,
+                                "Локация":    loc,
+                                "Описание":   desc_full,
+                                "Линк":       link,
+                                "Снимка_URL": img,
+                                "Дата_обява": date_raw,
+                                "Източник":   link,
+                                "ID_обява":   extract_id_from_url(link, "olx"),
+                                "Спешност":   is_urgent(desc_full),
+                                "Телефон":    phone,
+            "Телефон_оригинал": phone_original,
+            "Телефон_за_проверка": phone_needs_review,
+                                "Тип_имот":   detect_type(desc_full),
+                                "Тип_продавач": seller_label,
+                                "Тип_сделка": deal_label,
+                                "Ново_строителство": "YES" if is_new_build(desc_full) else "",
+                                "От_инвеститор": "YES" if is_from_investor(desc_full) else "",
+                            }
+                            rows.append(row)
+                            checkpoint_listing("olx.bg", pass_name, row)
+                            if report is not None:
+                                record_listing(report, "olx.bg", pass_name)
+                        except Exception as e:
+                            print(f"  OLX card грешка: {e}")
                             if report is not None:
                                 record_parse_error(report, "olx.bg", pass_name)
-                            continue
-                        if not link.startswith("http"):
-                            link = "https://www.olx.bg" + link
 
-                        title_el = card.query_selector('[data-cy="ad-card-title"]')
-                        title = title_el.inner_text().strip() if title_el else ""
-
-                        price_el = card.query_selector('[data-testid="ad-price"]')
-                        price_raw = price_el.inner_text().strip() if price_el else ""
-
-                        loc_el = card.query_selector('[data-testid="location-date"]')
-                        loc_raw = loc_el.inner_text().strip() if loc_el else ""
-                        loc, date_raw = parse_olx_location_date(loc_raw)
-
-                        img_el = card.query_selector("img[src]")
-                        img = img_el.get_attribute("src") if img_el else ""
-
-                        eur = to_eur(price_raw)
-
-                        phone = ""
-                        sqm = None
-                        desc_full = title
-                        try:
-                            detail = context.new_page()
-                            detail.goto(link, wait_until="domcontentloaded", timeout=20000)
-                            rand_sleep(1, 2)
-
-                            detail_text = detail.inner_text("body")
-                            sqm = extract_sqm(f"{title} {detail_text}")
-
-                            # Детайлната страница съдържа изписаната от OLX локация.
-                            # Предпочитаме я пред текста на картата, който често е съкратен.
-                            detail_loc_el = detail.query_selector('[data-testid="location-date"]')
-                            if detail_loc_el:
-                                detail_loc, detail_date = parse_olx_location_date(detail_loc_el.inner_text())
-                                if detail_loc:
-                                    loc = detail_loc
-                                if detail_date:
-                                    date_raw = detail_date
-
-                            # Забележка: тук НЕ ползваме широк ':has-text("Описание")' селектор —
-                            # той понякога захваща цялото меню/навигацията на страницата вместо
-                            # само описанието на обявата (оттам "Бизнеси, Стаи, Услуги" боклук в текста).
-                            desc_el = detail.query_selector('[data-cy="ad_description"], [data-testid="ad-description"]')
-                            if desc_el:
-                                desc_full = clean_text(strip_nav_junk(f"{title} | {desc_el.inner_text()}"), 600)
-
-                            # Телефон — само ако сме влезли в акаунт
-                            if olx_logged_in:
-                                phone = reveal_phone(detail)
-
-                            detail.close()
-                        except Exception:
-                            pass
-
-                        ppm = round(eur / sqm, 2) if eur and sqm else None
-
-                        row = {
-                            "Цена":        eur,
-                            "Площ_квм":   sqm,
-                            "Цена_на_квм": ppm,
-                            "Локация":    loc,
-                            "Описание":   desc_full,
-                            "Линк":       link,
-                            "Снимка_URL": img,
-                            "Дата_обява": date_raw,
-                            "Източник":   link,
-                            "ID_обява":   extract_id_from_url(link, "olx"),
-                            "Спешност":   is_urgent(desc_full),
-                            "Телефон":    phone,
-                            "Тип_имот":   detect_type(desc_full),
-                            "Тип_продавач": seller_label,
-                            "Тип_сделка": deal_label,
-                            "Ново_строителство": "YES" if is_new_build(desc_full) else "",
-                            "От_инвеститор": "YES" if is_from_investor(desc_full) else "",
-                        }
-                        rows.append(row)
-                        checkpoint_listing("olx.bg", pass_name, row)
-                        if report is not None:
-                            record_listing(report, "olx.bg", pass_name)
-                    except Exception as e:
-                        print(f"  OLX card грешка: {e}")
-                        if report is not None:
-                            record_parse_error(report, "olx.bg", pass_name)
-
-                if report is not None:
-                    checkpoint_report(report, SCRAPE_REPORT_PATH)
-
-                # ЗАБЕЛЕЖКА: спираме само когато страницата няма карти (виж по-горе)
-                # — не разчитаме на пагинационния бутон "напред".
-                if current_page >= pass_page_limit:
                     if report is not None:
-                        record_pass_stop(report, "olx.bg", pass_name, "page_limit_with_results")
-                    break
-                current_page += 1
-                rand_sleep(2, 3)
+                        checkpoint_report(report, SCRAPE_REPORT_PATH)
+
+                    # ЗАБЕЛЕЖКА: спираме само когато страницата няма карти (виж по-горе)
+                    # — не разчитаме на пагинационния бутон "напред".
+                    current_page += 1
+                    rand_sleep(2, 3)
+
+            if seller_label == "агенция":
+                identifiers = {
+                    str(row.get("ID_обява") or row.get("Източник") or "")
+                    for row in rows[deal_rows_start:]
+                }
+                identifiers.discard("")
+                coverage["observed_unique"] = len(identifiers)
+                root_total = coverage.get("root_total")
+                if root_total:
+                    observed_gap = abs(len(identifiers) - root_total) / root_total * 100
+                    coverage["observed_gap_percent"] = round(observed_gap, 2)
+                    coverage["verified"] = bool(coverage.get("verified")) and observed_gap <= 2
+                    if observed_gap > 2 and not coverage.get("reason"):
+                        coverage["reason"] = (
+                            f"Събрани са {len(identifiers)} уникални обяви при "
+                            f"обявени от OLX {root_total} ({observed_gap:.1f}% разлика)."
+                        )
+                if report is not None:
+                    report["sites"]["olx.bg"].setdefault("agency_coverage", {})[
+                        deal_label
+                    ] = coverage
 
     page.close()
     print(f"  OLX: {len(rows)} обяви")
@@ -988,6 +1354,8 @@ ALO_DEAL_PASSES = [
         "magazini-ofisi",
         "zemedelska-zemia-gradini-lozia-gora",
         "promishleni-pomeshtenia-skladove",
+        "zavedenia",
+        "hoteli-pochivni-stancii",
     ]),
     ("imoti-naemi", "наем", [
         "apartamenti",
@@ -1000,9 +1368,8 @@ ALO_DEAL_PASSES = [
         "hoteli-pochivni-stancii",
     ]),
 ]
-# ALO: user_type=user е реалният филтър „Частни обяви“ в новия интерфейс.
-# Филтърът се подава към всяка категория и страница; сесията се зарежда
-# от ALO_STORAGE_STATE_B64 (или общия BROWSER_STORAGE_STATE_B64).
+# ALO: използва се само порталният филтър user_type=user („Частни обяви“).
+# Не се изпълнява отделен обход за агенции/фирми.
 ALO_VARNA_QS = "user_type=user&location_ids=554&region_id=3"
 
 
@@ -1035,7 +1402,7 @@ def scrape_alo(context, report=None) -> list[dict]:
                         record_timeout(report, "alo.bg", pass_name, "timeout при зареждане на страница")
                     break
 
-                cards = page.query_selector_all(".listtop-item")
+                cards = page.query_selector_all(".listvip-item, .listtop-item")
                 if report is not None:
                     record_page(report, "alo.bg", pass_name, current_page,
                                 MAX_ALO_PAGES, bool(cards))
@@ -1058,55 +1425,49 @@ def scrape_alo(context, report=None) -> list[dict]:
                         if not link.startswith("http"):
                             link = "https://www.alo.bg" + link
 
-                        title_el = card.query_selector(".listtop-item-title")
+                        title_el = card.query_selector(".listvip-item-title, .listtop-item-title")
                         title = title_el.inner_text().strip() if title_el else ""
 
-                        pub_el = card.query_selector(".listtop-publisher span")
-                        publisher = pub_el.inner_text().strip() if pub_el else ""
+                        publisher = extract_alo_publisher(card)
 
-                        # ALO резултатите се ограничават от самия сайт чрез
-                        # user_type=user (частни обяви). ALO не предоставя отделни
-                        # категории за инвеститори/строители; не извеждаме такива
-                        # типове от името на подателя.
-                        seller_label = "частно лице"
-
-                        loc_el = card.query_selector(".listtop-item-address")
+                        loc_el = card.query_selector(".listvip-item-address, .listtop-item-address")
                         loc = loc_el.inner_text().strip() if loc_el else "Варна"
 
-                        price_raw = ""
-                        ppm_raw = ""
-                        type_raw = ""
-                        sqm_raw = ""
-                        for row_el in card.query_selector_all(".ads-params-row"):
-                            label_el = row_el.query_selector(".ads-param-title")
-                            val_el = row_el.query_selector(".ads-params-cell")
-                            if not label_el or not val_el:
-                                continue
-                            label = label_el.inner_text().strip()
-                            val = val_el.inner_text().strip()
-                            if label.startswith("Цена"):
-                                price_raw = val
-                            elif label.startswith("за кв.м"):
-                                ppm_raw = val
-                            elif label.startswith("Вид на имота"):
-                                type_raw = val
-                            elif label.startswith("Квадратура"):
-                                sqm_raw = val
+                        price_raw = extract_alo_param(card, "Цена")
+                        ppm_raw = extract_alo_param(card, "за кв.м")
+                        type_raw = extract_alo_param(card, "Вид на имота")
+                        sqm_raw = extract_alo_param(card, "Квадратура")
 
                         eur = to_eur(price_raw)
+                        if price_raw and eur is None:
+                            if not re.search(r"по\s+договаряне|при\s+запитване|не\s+е\s+посочена", price_raw, re.I):
+                                if report is not None:
+                                    record_parse_error(report, "alo.bg", pass_name)
+                        elif not price_raw and report is not None:
+                            site_report = report["sites"]["alo.bg"]
+                            site_report["missing_price"] = site_report.get("missing_price", 0) + 1
+
                         sqm = extract_sqm(sqm_raw) or extract_sqm(title)
                         ppm_match = re.search(r'([\d.,]+)\s*€/кв\.?м', ppm_raw, re.I)
                         ppm = float(ppm_match.group(1).replace(",", ".")) if ppm_match else None
 
-                        desc_el = card.query_selector(".listtop-desc")
+                        desc_el = card.query_selector(".listvip-desc, .listtop-desc")
                         desc_full = clean_text(strip_nav_junk(f"{title} | {desc_el.inner_text() if desc_el else ''}"), 600)
-                        img_el = card.query_selector("img.listtop-image-img")
+                        seller_label = classify_alo_seller(publisher, desc_full)
+                        # Филтърът user_type=user ограничава резултатите до частни обяви;
+                        # известните фирмени податели се изключват допълнително.
+                        # Неизвестните не се преименуват на потвърдени частни лица.
+                        if seller_label == "агенция":
+                            continue
+                        img_el = card.query_selector("img.listvip-image-img, img.listtop-image-img")
                         img = img_el.get_attribute("src") if img_el else ""
                         if img and not img.startswith("http"):
                             img = "https://www.alo.bg/" + img.lstrip("/")
 
                         # Отваряме детайл страница за телефон (и площ ако липсва)
                         phone = ""
+                        phone_original = ""
+                        phone_needs_review = ""
                         try:
                             detail = context.new_page()
                             detail.goto(link, wait_until="domcontentloaded", timeout=20000)
@@ -1116,7 +1477,10 @@ def scrape_alo(context, report=None) -> list[dict]:
                             if not sqm:
                                 sqm = extract_sqm(detail_text)
 
-                            phone = reveal_phone(detail)
+                            phone_data = reveal_phone(detail)
+                            phone = phone_data["normalized"]
+                            phone_original = phone_data["raw"]
+                            phone_needs_review = phone_data["needs_review"]
                             detail.close()
                         except Exception:
                             pass
@@ -1136,12 +1500,14 @@ def scrape_alo(context, report=None) -> list[dict]:
                             "ID_обява":   extract_id_from_url(link, "alo"),
                             "Спешност":   is_urgent(desc_full),
                             "Телефон":    phone,
+            "Телефон_оригинал": phone_original,
+            "Телефон_за_проверка": phone_needs_review,
                             "Тип_имот":   detect_type(f"{type_raw} {desc_full}"),
                             "Тип_продавач": seller_label,
                             "Тип_сделка": deal_label,
                             "Ново_строителство": "YES" if is_new_build(desc_full) else "",
-                            # ALO няма надежден сайтов признак за инвеститор/строител.
-                            "От_инвеститор": "",
+                            # Евристичен сигнал от текста/подателя; не е сайтов филтър.
+                            "От_инвеститор": "YES" if is_from_investor(desc_full, publisher) else "",
                         }
                         rows.append(row)
                         checkpoint_listing("alo.bg", pass_name, row)
@@ -1181,9 +1547,24 @@ IMOT_DEAL_PASSES = [
 # не сме проверявали дали важи и за наеми, затова не го пробваме там.
 IMOT_AGKIND_PASSES = [
     (0, "частно лице", False),
+    # REMI seller_type поддържа private/agency/unknown; строителите и
+    # инвеститорите са една група чрез От_инвеститор=YES.
     (2, "агенция", True),
     (4, "агенция", True),
 ]
+IMOT_EXCLUDED_SELLER_RE = re.compile(
+    r"\bбан(?:ка|ки|ката|ките)\b|\bбанков\w*\b|"
+    r"(?<!\w)ч\.?\s*с\.?\s*и\.?(?!\w)|"
+    r"частен\s+съдебен\s+изпълнител|съдебен\s+изпълнител",
+    re.I,
+)
+
+
+def classify_imot_seller(seller_marker: bool, seller_override: str | None = None) -> str:
+    """Без sites-филтър липсата на .seller не доказва, че подателят е частно лице."""
+    if seller_override:
+        return seller_override
+    return "агенция" if seller_marker else "неидентифициран"
 
 
 def _scrape_imot_pages(page, context, base_url: str, deal_label: str, pass_label: str,
@@ -1249,10 +1630,11 @@ def _scrape_imot_pages(page, context, base_url: str, deal_label: str, pass_label
         page_count = 0
         for card in cards:
             try:
-                # По-рано тук прескачахме обявите от агенции (маркер ".seller").
-                # Сега ги пазим, само таг-нати — виж "Тип_продавач" по-долу.
+                card_text = card.inner_text()
+                if IMOT_EXCLUDED_SELLER_RE.search(card_text):
+                    continue
                 seller_marker = card.query_selector(".seller") is not None
-                seller_label = seller_override or ("агенция" if seller_marker else "частно лице")
+                seller_label = classify_imot_seller(seller_marker, seller_override)
 
                 title_el = card.query_selector(".zaglavie a.title")
                 if not title_el:
@@ -1280,12 +1662,15 @@ def _scrape_imot_pages(page, context, base_url: str, deal_label: str, pass_label
                 info_el = card.query_selector(".info")
                 info_text = info_el.inner_text().strip() if info_el else ""
 
-                phone = extract_phones(info_text)
+                phone_data = extract_phone_data(info_text)
+                phone = phone_data["normalized"]
+                phone_original = phone_data["raw"]
+                phone_needs_review = phone_data["needs_review"]
                 sqm = extract_sqm(f"{type_title} {info_text}")
                 ppm = round(eur / sqm, 2) if eur and sqm else None
 
                 # Описание без номера накрая (телефонът вече е отделна колона)
-                desc_clean = PHONE_RE.sub("", info_text)
+                desc_clean = PHONE_CANDIDATE_RE.sub("", info_text)
                 desc_clean = re.sub(r',?\s*тел\.:\s*$', "", desc_clean).strip(" ,")
                 full_desc = clean_text(strip_nav_junk(f"{type_title}, {loc} | {desc_clean}"), 800)
 
@@ -1358,6 +1743,8 @@ def _scrape_imot_pages(page, context, base_url: str, deal_label: str, pass_label
                     "ID_обява":   extract_id_from_url(link, "imot"),
                     "Спешност":   is_urgent(full_desc),
                     "Телефон":    phone,
+            "Телефон_оригинал": phone_original,
+            "Телефон_за_проверка": phone_needs_review,
                     "Тип_имот":   prop_type,
                     "Тип_продавач": seller_label,
                     "Тип_сделка": deal_label,
@@ -1452,6 +1839,7 @@ PHOTO_MAX_BYTES = 700_000  # предпазна мярка срещу подоз
 
 def checkpoint_listing(site: str, pass_name: str, row: dict) -> None:
     """Durably append each parsed listing so an interrupted pass keeps its data."""
+    scrub_row(row)  # in place: the same dict goes into the CSV
     site_dir = os.path.join(CHECKPOINT_DIR, site.replace(".", "_"))
     os.makedirs(site_dir, exist_ok=True)
     pass_slug = re.sub(r"[^A-Za-z0-9_-]+", "_", pass_name).strip("_")[:48] or "pass"
@@ -1645,7 +2033,8 @@ def main():
     # ── Обединяване и почистване ──
     COLS = ["Цена","Площ_квм","Цена_на_квм","Локация","Описание",
             "Линк","Снимка_URL","Дата_обява","Източник","ID_обява",
-            "Спешност","Телефон","Тип_имот","Тип_продавач",
+            "Спешност","Телефон","Телефон_оригинал","Телефон_за_проверка",
+            "Тип_имот","Тип_продавач",
             "Тип_сделка","Ново_строителство","От_инвеститор"]
 
     df = pd.DataFrame(all_rows, columns=COLS)
@@ -1660,22 +2049,28 @@ def main():
         if source in in_scope_source_counts and is_in_varna_radar_scope(location):
             in_scope_source_counts[source] += 1
 
-    # Приоритет на извора при дедупликация между сайтове — печели по-надеждният
-    # маркер за "Тип_продавач": OLX (филтър на ниво URL) > imot.bg (маркер
-    # ".seller" в картата) > ALO.bg (само по ключови думи в името на подателя).
-    # drop_duplicates(keep="first") пази реда си, затова сортираме по приоритет
-    # преди дедупликацията, вместо разчитайки на реда на скрейпване по-горе.
+    # Приоритетът определя кой запис остава при доказан дубликат; сам по себе си
+    # не е основание за сливане на различни обяви.
     _SRC_PRIORITY = {"olx.bg": 0, "imot.bg": 1, "alo.bg": 2}
     df["_src_priority"] = df["Източник"].map(site_from_link).map(_SRC_PRIORITY).fillna(9)
     df = df.sort_values("_src_priority", kind="stable")
 
-    # Дедупликация по линк
-    df = df.drop_duplicates(subset=["Линк"])
+    # Един URL идентифицира същата обява. Различни URL-и се сливат само при
+    # еднаква цена и пълно, непроменено описание.
+    source_urls = df["Източник"].fillna("").astype(str).str.strip()
+    has_url = source_urls.ne("")
+    duplicate_url = pd.Series(False, index=df.index)
+    duplicate_url.loc[has_url] = source_urls.loc[has_url].duplicated(keep="first")
+    df = df.loc[~duplicate_url]
 
-    # Дедупликация между сайтове по цена + описание
-    df["_desc_key"] = df["Описание"].str[:50].str.lower().str.strip()
-    df = df.drop_duplicates(subset=["Цена", "_desc_key"])
-    df = df.drop(columns=["_desc_key", "_src_priority"])
+    df["_description_exact"] = df["Описание"].fillna("").astype(str).str.strip()
+    valid_price = pd.to_numeric(df["Цена"], errors="coerce").gt(0)
+    duplicate_content = pd.Series(False, index=df.index)
+    duplicate_content.loc[valid_price] = df.loc[valid_price].duplicated(
+        subset=["Цена", "_description_exact"], keep="first"
+    )
+    df = df.loc[~duplicate_content]
+    df = df.drop(columns=["_description_exact", "_src_priority"])
 
     # Числови типове
     df["Цена"]        = pd.to_numeric(df["Цена"],        errors="coerce").astype("Int64")
@@ -1686,22 +2081,7 @@ def main():
     mask = df["Цена_на_квм"].isna() & df["Цена"].notna() & df["Площ_квм"].notna()
     df.loc[mask, "Цена_на_квм"] = (df.loc[mask, "Цена"] / df.loc[mask, "Площ_квм"]).round(2)
 
-    # Допълнителна дедупликация по телефон + цена + площ — хваща една и съща
-    # обява, свалена и качена наново (нов линк/ID при продавача), или подадена
-    # едновременно на два сайта с леко различно описание, което е убягнало на
-    # дедупликацията по цена+описание по-горе. Изисква съвпадение и по цена,
-    # и по площ (не само телефон), за да не слепи различни имоти на агенция
-    # с общ офис номер, но случайно еднаква цена. Ползва само първия номер от
-    # "Телефон" (полето може да съдържа няколко, разделени с " | ").
-    # Пази реда с по-висок приоритет на извора (виж сортирането по-горе).
-    df["_phone_key"] = df["Телефон"].fillna("").astype(str).str.split("|").str[0].str.strip()
-    has_phone = df["_phone_key"] != ""
-    phone_dup_mask = has_phone & df.duplicated(subset=["_phone_key", "Цена", "Площ_квм"], keep="first")
-    n_phone_dup = int(phone_dup_mask.sum())
-    if n_phone_dup:
-        print(f"\n📞 Премахнати {n_phone_dup} допълнителни дубликата по телефон+цена+площ (вероятно свалена и пак качена обява)")
-    df = df[~phone_dup_mask].reset_index(drop=True)
-    df = df.drop(columns=["_phone_key"])
+    # Телефонът идентифицира продавача, не обявата; не участва в дедупликацията.
 
     # По-рано тук трийхме изцяло обявите под наем, промъкнали се сред
     # резултатите за продажба. Сега скрейпваме наеми директно (виж

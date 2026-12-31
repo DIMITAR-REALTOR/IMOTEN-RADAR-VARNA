@@ -216,3 +216,10 @@ __marimo__/
 
 # Streamlit
 .streamlit/secrets.toml
+
+# Plaintext data must never be committed; only *.enc copies are.
+data/properties_varna.csv
+data/history/*.csv
+data/staging/
+data/scrape_checkpoints/**/*.jsonl
+data/scrape_checkpoints/**/*.jsonl.gz

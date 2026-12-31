@@ -26,11 +26,16 @@ def env_float(name, default, minimum=0.0):
 
 FINAL_COLUMNS = [
     "Тип_имот", "Тип_продавач", "Тип_сделка", "Локация-район",
-    "Площ_квм", "Цена", "Цена_кв.м", "Телефон", "Описание",
+    "Площ_квм", "Цена", "Цена_кв.м", "Телефон", "Телефон_оригинал",
+    "Телефон_за_проверка", "Описание",
     "Източник", "Снимка_URL", "Снимка_локална", "Дата_обява",
     "Спешност", "Ново_строителство", "От_инвеститор",
     "Неопределено", "Класификация_сигурна", "ID_обява",
 ]
+
+
+# Added later; CSVs written before them are still valid.
+OPTIONAL_COLUMNS = {"Телефон_оригинал", "Телефон_за_проверка"}
 
 
 def stable_listing_id(row):
@@ -308,7 +313,8 @@ def validate_snapshot(df, report, enabled_sites,
                       previous_full_path="data/last_full_snapshot.json",
                       check_drop_threshold=True):
     errors = []
-    missing = [column for column in FINAL_COLUMNS if column not in df.columns]
+    missing = [column for column in FINAL_COLUMNS
+               if column not in df.columns and column not in OPTIONAL_COLUMNS]
     if missing:
         errors.append("Липсват очакваните CSV колони: " + ", ".join(missing))
 

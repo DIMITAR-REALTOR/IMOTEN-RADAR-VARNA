@@ -11,6 +11,7 @@ from scraper_safety import (
     atomic_write_csv,
     build_report,
     cleanup_expired_photos,
+    mark_full_snapshot,
     record_page,
     record_pass_start,
     record_pass_stop,
@@ -20,6 +21,7 @@ from scraper_safety import (
     stable_listing_id,
     update_site,
     validate_snapshot,
+    write_diagnostics,
 )
 
 
@@ -46,6 +48,27 @@ class ScraperSafetyTests(unittest.TestCase):
             "Класификация_сигурна": "",
             "ID_обява": "abc123",
         } for _ in range(count)])
+
+    def test_mark_full_snapshot_writes_to_requested_output_path(self):
+        with tempfile.TemporaryDirectory() as temp_dir:
+            output = os.path.join(temp_dir, "last_full_snapshot.json")
+            mark_full_snapshot(output, self.base_df(7))
+            self.assertTrue(os.path.exists(output))
+            with open(output, encoding="utf-8") as handle:
+                payload = __import__("json").load(handle)
+            self.assertEqual(payload["listings"], 7)
+            self.assertIn("date", payload)
+
+    def test_write_diagnostics_uses_requested_path(self):
+        with tempfile.TemporaryDirectory() as temp_dir:
+            output = os.path.join(temp_dir, "custom_report.json")
+            report = build_report({"olx.bg": True})
+            write_diagnostics(report, path=output)
+            self.assertTrue(os.path.exists(output))
+            with open(output, encoding="utf-8") as handle:
+                payload = __import__("json").load(handle)
+            self.assertIn("sites", payload)
+            self.assertIn("finished_at", payload)
 
     def test_disabled_site_is_not_error(self):
         report = build_report({"olx.bg": False})
@@ -139,7 +162,7 @@ class ScraperSafetyTests(unittest.TestCase):
             self.assertTrue(os.path.exists(photo))
             self.assertEqual(stats["deleted"], 0)
 
-    def test_photos_are_deleted_only_over_14_days_and_listings_remain(self):
+    def test_old_photos_are_never_deleted_automatically(self):
         with tempfile.TemporaryDirectory() as temp_dir:
             photos = os.path.join(temp_dir, "photos")
             history = os.path.join(temp_dir, "history")
@@ -158,8 +181,8 @@ class ScraperSafetyTests(unittest.TestCase):
                 writer.writerow(row)
             df = pd.DataFrame([{"ID_обява": "different", "Източник": "https://example.test/new"}])
             stats = cleanup_expired_photos(df, photos, history, True, [], 14, today)
-            self.assertFalse(os.path.exists(old))
-            self.assertEqual(stats["deleted"], 1)
+            self.assertTrue(os.path.exists(old))
+            self.assertEqual(stats["deleted"], 0)
 
     def test_manual_correction_is_saved_and_applied(self):
         with tempfile.TemporaryDirectory() as temp_dir:
