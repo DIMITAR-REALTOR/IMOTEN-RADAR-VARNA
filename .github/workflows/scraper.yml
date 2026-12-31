@@ -458,93 +458,9 @@ jobs:
           done < <(find data/history -type f -name '*.csv' -print0)
           data_changes="$(git diff --cached --name-status -- data/)"
           if [[ -n "$data_changes" ]]; then
-            while IFS=
-          photo_changes="$(git diff --cached --name-status -- data/photos/)"
-          if [[ -n "$photo_changes" ]]; then
             while IFS=$'\t' read -r status path; do
-              if [[ "$status" != "A" ]]; then
-                echo "ERROR: saved photos are immutable; refusing $status $path"
-                exit 1
-              fi
-            done <<< "$photo_changes"
-          fi
-          history_changes="$(git diff --cached --name-status -- data/history/)"
-          if [[ -n "$history_changes" ]]; then
-            while IFS=
-          if git diff --cached --quiet; then
-            echo "Няма промени за публикуване"
-          else
-            git commit -m "📊 Обяви $(date +'%d.%m.%Y')"
-            git pull --rebase --autostash origin main
-            git push
-          fi
-
-      - name: Съдържане на обявите в REMI AI
-        env:
-          REMI_API_URL: ${{ secrets.REMI_API_URL }}
-          REMI_INGESTION_SECRET: ${{ secrets.REMI_INGESTION_SECRET }}
-          REMI_IMPORT_HISTORY: ${{ inputs.import_history }}
-        run: python -u scripts/sync_to_remi.py
-
-  sync-checkpoints-to-remi:
-    name: Изпращане на checkpoint-и към REMI при непълен run
-    if: >-
-      always() &&
-      (needs.scrape-non-olx.result != 'success' ||
-       needs.scrape-olx.result != 'success' ||
-       needs.merge-and-publish.result != 'success')
-    needs: [scrape-non-olx, scrape-olx, archive-partial-checkpoints, merge-and-publish]
-    runs-on: ubuntu-latest
-    timeout-minutes: 360
-    concurrency:
-      group: remi-market-ingestion
-      cancel-in-progress: false
-    steps:
-      - name: Checkout repo
-        uses: actions/checkout@v7
-
-      - name: Python 3.11
-        uses: actions/setup-python@v7
-        with:
-          python-version: '3.11'
-
-      - name: Install Python dependencies
-        run: pip install -r requirements.txt
-
-      - name: Download non-OLX listing checkpoints
-        if: always()
-        continue-on-error: true
-        uses: actions/download-artifact@v7
-        with:
-          name: scrape-checkpoints-non-olx
-          path: data/staging/sealed
-
-      - name: Download OLX listing checkpoints
-        if: always()
-        continue-on-error: true
-        uses: actions/download-artifact@v7
-        with:
-          name: scrape-checkpoints-olx
-          path: data/staging/sealed
-
-      - name: Отключване на данните
-        env:
-          RADAR_DATA_KEY: ${{ secrets.RADAR_DATA_KEY }}
-        run: |
-          python radar_crypto.py open
-          python radar_crypto.py unpack data/staging/sealed/checkpoints-non_olx.sealed data/staging/checkpoints
-          python radar_crypto.py unpack data/staging/sealed/checkpoints-olx.sealed data/staging/checkpoints
-
-      - name: Изпращане на запазените обяви и история в REMI
-        env:
-          REMI_API_URL: ${{ secrets.REMI_API_URL }}
-          REMI_INGESTION_SECRET: ${{ secrets.REMI_INGESTION_SECRET }}
-          REMI_IMPORT_HISTORY: ${{ inputs.import_history }}
-          REMI_CHECKPOINT_DIR: data/staging/checkpoints
-        run: python -u scripts/sync_to_remi.py
-\t' read -r status path; do
               if [[ "$status" == "D" ]]; then
-                if [[ ! -f "${path}.enc" ]] || ! git ls-files --error-unmatch "${path}.enc" >/dev/null 2>&1; then
+                if [[ ! -f "\${path}.enc" ]] || ! git ls-files --error-unmatch "\${path}.enc" >/dev/null 2>&1; then
                   echo "ERROR: refusing plaintext removal without staged encrypted copy: $path"
                   exit 1
                 fi
@@ -566,86 +482,8 @@ jobs:
           history_changes="$(git diff --cached --name-status -- data/history/)"
           if [[ -n "$history_changes" ]]; then
             while IFS=$'\t' read -r status path; do
-              if [[ "$status" != "A" ]]; then
-                echo "ERROR: data/history is append-only; refusing $status $path"
-                exit 1
-              fi
-            done <<< "$history_changes"
-          fi
-          if git diff --cached --quiet; then
-            echo "Няма промени за публикуване"
-          else
-            git commit -m "📊 Обяви $(date +'%d.%m.%Y')"
-            git pull --rebase --autostash origin main
-            git push
-          fi
-
-      - name: Съдържане на обявите в REMI AI
-        env:
-          REMI_API_URL: ${{ secrets.REMI_API_URL }}
-          REMI_INGESTION_SECRET: ${{ secrets.REMI_INGESTION_SECRET }}
-          REMI_IMPORT_HISTORY: ${{ inputs.import_history }}
-        run: python -u scripts/sync_to_remi.py
-
-  sync-checkpoints-to-remi:
-    name: Изпращане на checkpoint-и към REMI при непълен run
-    if: >-
-      always() &&
-      (needs.scrape-non-olx.result != 'success' ||
-       needs.scrape-olx.result != 'success' ||
-       needs.merge-and-publish.result != 'success')
-    needs: [scrape-non-olx, scrape-olx, archive-partial-checkpoints, merge-and-publish]
-    runs-on: ubuntu-latest
-    timeout-minutes: 360
-    concurrency:
-      group: remi-market-ingestion
-      cancel-in-progress: false
-    steps:
-      - name: Checkout repo
-        uses: actions/checkout@v7
-
-      - name: Python 3.11
-        uses: actions/setup-python@v7
-        with:
-          python-version: '3.11'
-
-      - name: Install Python dependencies
-        run: pip install -r requirements.txt
-
-      - name: Download non-OLX listing checkpoints
-        if: always()
-        continue-on-error: true
-        uses: actions/download-artifact@v7
-        with:
-          name: scrape-checkpoints-non-olx
-          path: data/staging/sealed
-
-      - name: Download OLX listing checkpoints
-        if: always()
-        continue-on-error: true
-        uses: actions/download-artifact@v7
-        with:
-          name: scrape-checkpoints-olx
-          path: data/staging/sealed
-
-      - name: Отключване на данните
-        env:
-          RADAR_DATA_KEY: ${{ secrets.RADAR_DATA_KEY }}
-        run: |
-          python radar_crypto.py open
-          python radar_crypto.py unpack data/staging/sealed/checkpoints-non_olx.sealed data/staging/checkpoints
-          python radar_crypto.py unpack data/staging/sealed/checkpoints-olx.sealed data/staging/checkpoints
-
-      - name: Изпращане на запазените обяви и история в REMI
-        env:
-          REMI_API_URL: ${{ secrets.REMI_API_URL }}
-          REMI_INGESTION_SECRET: ${{ secrets.REMI_INGESTION_SECRET }}
-          REMI_IMPORT_HISTORY: ${{ inputs.import_history }}
-          REMI_CHECKPOINT_DIR: data/staging/checkpoints
-        run: python -u scripts/sync_to_remi.py
-\t' read -r status path; do
               if [[ "$status" == "D" ]]; then
-                if [[ ! -f "${path}.enc" ]] || ! git ls-files --error-unmatch "${path}.enc" >/dev/null 2>&1; then
+                if [[ ! -f "\${path}.enc" ]] || ! git ls-files --error-unmatch "\${path}.enc" >/dev/null 2>&1; then
                   echo "ERROR: refusing history plaintext removal without encrypted copy: $path"
                   exit 1
                 fi
@@ -665,9 +503,9 @@ jobs:
 
       - name: Съдържане на обявите в REMI AI
         env:
-          REMI_API_URL: ${{ secrets.REMI_API_URL }}
-          REMI_INGESTION_SECRET: ${{ secrets.REMI_INGESTION_SECRET }}
-          REMI_IMPORT_HISTORY: ${{ inputs.import_history }}
+          REMI_API_URL: \${{ secrets.REMI_API_URL }}
+          REMI_INGESTION_SECRET: \${{ secrets.REMI_INGESTION_SECRET }}
+          REMI_IMPORT_HISTORY: \${{ inputs.import_history }}
         run: python -u scripts/sync_to_remi.py
 
   sync-checkpoints-to-remi:
@@ -713,7 +551,7 @@ jobs:
 
       - name: Отключване на данните
         env:
-          RADAR_DATA_KEY: ${{ secrets.RADAR_DATA_KEY }}
+          RADAR_DATA_KEY: \${{ secrets.RADAR_DATA_KEY }}
         run: |
           python radar_crypto.py open
           python radar_crypto.py unpack data/staging/sealed/checkpoints-non_olx.sealed data/staging/checkpoints
@@ -721,109 +559,8 @@ jobs:
 
       - name: Изпращане на запазените обяви и история в REMI
         env:
-          REMI_API_URL: ${{ secrets.REMI_API_URL }}
-          REMI_INGESTION_SECRET: ${{ secrets.REMI_INGESTION_SECRET }}
-          REMI_IMPORT_HISTORY: ${{ inputs.import_history }}
-          REMI_CHECKPOINT_DIR: data/staging/checkpoints
-        run: python -u scripts/sync_to_remi.py
-\t' read -r status path; do
-              if [[ "$status" == "D" ]]; then
-                if [[ ! -f "${path}.enc" ]] || ! git ls-files --error-unmatch "${path}.enc" >/dev/null 2>&1; then
-                  echo "ERROR: refusing plaintext removal without staged encrypted copy: $path"
-                  exit 1
-                fi
-              elif [[ "$status" == R* ]]; then
-                echo "ERROR: data is never renamed automatically; refusing $status $path"
-                exit 1
-              fi
-            done <<< "$data_changes"
-          fi
-          photo_changes="$(git diff --cached --name-status -- data/photos/)"
-          if [[ -n "$photo_changes" ]]; then
-            while IFS=$'\t' read -r status path; do
-              if [[ "$status" != "A" ]]; then
-                echo "ERROR: saved photos are immutable; refusing $status $path"
-                exit 1
-              fi
-            done <<< "$photo_changes"
-          fi
-          history_changes="$(git diff --cached --name-status -- data/history/)"
-          if [[ -n "$history_changes" ]]; then
-            while IFS=$'\t' read -r status path; do
-              if [[ "$status" != "A" ]]; then
-                echo "ERROR: data/history is append-only; refusing $status $path"
-                exit 1
-              fi
-            done <<< "$history_changes"
-          fi
-          if git diff --cached --quiet; then
-            echo "Няма промени за публикуване"
-          else
-            git commit -m "📊 Обяви $(date +'%d.%m.%Y')"
-            git pull --rebase --autostash origin main
-            git push
-          fi
-
-      - name: Съдържане на обявите в REMI AI
-        env:
-          REMI_API_URL: ${{ secrets.REMI_API_URL }}
-          REMI_INGESTION_SECRET: ${{ secrets.REMI_INGESTION_SECRET }}
-          REMI_IMPORT_HISTORY: ${{ inputs.import_history }}
-        run: python -u scripts/sync_to_remi.py
-
-  sync-checkpoints-to-remi:
-    name: Изпращане на checkpoint-и към REMI при непълен run
-    if: >-
-      always() &&
-      (needs.scrape-non-olx.result != 'success' ||
-       needs.scrape-olx.result != 'success' ||
-       needs.merge-and-publish.result != 'success')
-    needs: [scrape-non-olx, scrape-olx, archive-partial-checkpoints, merge-and-publish]
-    runs-on: ubuntu-latest
-    timeout-minutes: 360
-    concurrency:
-      group: remi-market-ingestion
-      cancel-in-progress: false
-    steps:
-      - name: Checkout repo
-        uses: actions/checkout@v7
-
-      - name: Python 3.11
-        uses: actions/setup-python@v7
-        with:
-          python-version: '3.11'
-
-      - name: Install Python dependencies
-        run: pip install -r requirements.txt
-
-      - name: Download non-OLX listing checkpoints
-        if: always()
-        continue-on-error: true
-        uses: actions/download-artifact@v7
-        with:
-          name: scrape-checkpoints-non-olx
-          path: data/staging/sealed
-
-      - name: Download OLX listing checkpoints
-        if: always()
-        continue-on-error: true
-        uses: actions/download-artifact@v7
-        with:
-          name: scrape-checkpoints-olx
-          path: data/staging/sealed
-
-      - name: Отключване на данните
-        env:
-          RADAR_DATA_KEY: ${{ secrets.RADAR_DATA_KEY }}
-        run: |
-          python radar_crypto.py open
-          python radar_crypto.py unpack data/staging/sealed/checkpoints-non_olx.sealed data/staging/checkpoints
-          python radar_crypto.py unpack data/staging/sealed/checkpoints-olx.sealed data/staging/checkpoints
-
-      - name: Изпращане на запазените обяви и история в REMI
-        env:
-          REMI_API_URL: ${{ secrets.REMI_API_URL }}
-          REMI_INGESTION_SECRET: ${{ secrets.REMI_INGESTION_SECRET }}
-          REMI_IMPORT_HISTORY: ${{ inputs.import_history }}
+          REMI_API_URL: \${{ secrets.REMI_API_URL }}
+          REMI_INGESTION_SECRET: \${{ secrets.REMI_INGESTION_SECRET }}
+          REMI_IMPORT_HISTORY: \${{ inputs.import_history }}
           REMI_CHECKPOINT_DIR: data/staging/checkpoints
         run: python -u scripts/sync_to_remi.py
