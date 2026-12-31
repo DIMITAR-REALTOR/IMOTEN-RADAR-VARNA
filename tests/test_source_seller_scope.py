@@ -50,18 +50,16 @@ class SourceSellerScopeTests(unittest.TestCase):
         })
         self.assertFalse(site_is_complete(report, "olx.bg", self.olx_frame()))
 
-    def test_olx_page_limit_expands_to_advertised_total(self):
-        from scraper import olx_dynamic_page_limit
-        self.assertEqual(olx_dynamic_page_limit(1200, 200, 40), 201)
-        self.assertEqual(olx_dynamic_page_limit(4000, 200, 40), 201)
+    def test_olx_pagination_stops_when_page_repeats(self):
+        from scraper import olx_page_repeats
+        links = {"https://www.olx.bg/d/nedvizhimi-imoti/d-123"}
+        self.assertTrue(olx_page_repeats(links, set(links)))
 
-    def test_olx_page_limit_uses_observed_page_size(self):
-        from scraper import olx_dynamic_page_limit
-        self.assertEqual(olx_dynamic_page_limit(1200, 10, 30), 41)
-
-    def test_olx_page_limit_unknown_total_uses_high_safety_ceiling(self):
-        from scraper import olx_dynamic_page_limit
-        self.assertEqual(olx_dynamic_page_limit(None, 200, 40), 2000)
+    def test_olx_pagination_does_not_stop_on_new_page(self):
+        from scraper import olx_page_repeats
+        first = {"https://www.olx.bg/d/nedvizhimi-imoti/d-123"}
+        second = {"https://www.olx.bg/d/nedvizhimi-imoti/d-456"}
+        self.assertFalse(olx_page_repeats(first, second))
 
     def test_imot_bg_keeps_private_agency_and_investor_builder_passes(self):
         self.assertEqual(

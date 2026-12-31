@@ -943,19 +943,22 @@ def olx_total_count(page) -> int | None:
     return None
 
 
-def olx_dynamic_page_limit(total_count: int | None, configured_limit: int, page_size: int = 40) -> int:
-    """Avoid truncating OLX results at an arbitrary page cap.
+def olx_page_links(cards) -> set[str]:
+    """Return stable listing URLs for a page, used to detect broken pagination."""
+    links = set()
+    for card in cards:
+        try:
+            link_el = card.query_selector('a[href*="/d/"]')
+            link = link_el.get_attribute("href") if link_el else ""
+            if link:
+                links.add(link if link.startswith("http") else "https://www.olx.bg" + link)
+        except Exception:
+            continue
+    return links
 
-    If OLX exposes its total, calculate the pages needed from the observed
-    first-page size. If it does not, keep paging to a high safety ceiling and
-    let the first genuinely empty page terminate the pass.
-    """
-    configured = max(1, int(configured_limit))
-    observed_page_size = max(1, int(page_size))
-    if total_count is None:
-        return max(configured, 2000)
-    required = (max(0, int(total_count)) + observed_page_size - 1) // observed_page_size
-    return max(configured, required + 1)
+
+def olx_page_repeats(previous_links: set[str], current_links: set[str]) -> bool:
+    return bool(previous_links) and bool(current_links) and previous_links == current_links
 
 
 def olx_price_url(base_url: str, price_range: tuple[int, int] | None) -> str:
@@ -1160,7 +1163,8 @@ def scrape_olx(context, report=None) -> list[dict]:
                 if report is not None:
                     record_pass_start(report, "olx.bg", pass_name)
                 current_page = 1
-                while current_page <= pass_page_limit:
+                previous_page_links = set()
+                while True:
                     url = base_url if current_page == 1 else f"{base_url}&page={current_page}"
                     print(f"  OLX/{deal_label}/{seller_label} стр.{current_page}")
                     try:
@@ -1177,22 +1181,17 @@ def scrape_olx(context, report=None) -> list[dict]:
                         break
 
                     cards = page.query_selector_all('[data-cy="l-card"]')
-                    if current_page == 1:
-                        advertised_total = olx_total_count(page)
-                        observed_page_size = len(cards) or 40
-                        calculated_limit = olx_dynamic_page_limit(
-                            advertised_total, pass_page_limit, observed_page_size
-                        )
-                        if calculated_limit > pass_page_limit:
-                            print(
-                                f"  OLX/{deal_label}: разширявам обхода до "
-                                f"{calculated_limit} страници "
-                                f"(OLX обявява {advertised_total} резултата)."
-                            )
-                            pass_page_limit = calculated_limit
+                    page_links = olx_page_links(cards)
+                    if olx_page_repeats(previous_page_links, page_links):
+                        print(f"  OLX/{deal_label}: страницата се повтаря — спирам, за да избегна дублиране.")
+                        if report is not None:
+                            record_pass_stop(report, "olx.bg", pass_name, "повтаряща се страница")
+                        break
+                    if page_links:
+                        previous_page_links = page_links
                     if report is not None:
                         record_page(report, "olx.bg", pass_name, current_page,
-                                    pass_page_limit, bool(cards))
+                                    10**9, bool(cards))
                         checkpoint_report(report, SCRAPE_REPORT_PATH)
                     if not cards:
                         if report is not None:
@@ -1308,10 +1307,6 @@ def scrape_olx(context, report=None) -> list[dict]:
 
                     # ЗАБЕЛЕЖКА: спираме само когато страницата няма карти (виж по-горе)
                     # — не разчитаме на пагинационния бутон "напред".
-                    if current_page >= pass_page_limit:
-                        if report is not None:
-                            record_pass_stop(report, "olx.bg", pass_name, "page_limit_with_results")
-                        break
                     current_page += 1
                     rand_sleep(2, 3)
 
