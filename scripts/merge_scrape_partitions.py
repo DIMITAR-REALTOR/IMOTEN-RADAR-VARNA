@@ -131,8 +131,16 @@ def site_is_complete(report, site, frame):
     if int(entry.get("in_scope_listings", entry.get("listings", 0)) or 0) <= 0:
         return False
     if site == "olx.bg":
-        coverage = entry.get("agency_coverage", {})
-        if any(not coverage.get(deal, {}).get("verified") for deal in ("продажба", "наем")):
+        # OLX is intentionally scoped to private sellers only. Agency price
+        # coverage is irrelevant and must not block a complete private snapshot.
+        required_passes = {
+            "продажба/частно лице",
+            "наем/частно лице",
+        }
+        passes = entry.get("passes", {})
+        if not required_passes.issubset(passes):
+            return False
+        if any("/агенция" in pass_name for pass_name in passes):
             return False
     for pass_data in entry.get("passes", {}).values():
         if pass_data.get("limit_reached") or pass_data.get("timeouts") or pass_data.get("parse_errors"):
