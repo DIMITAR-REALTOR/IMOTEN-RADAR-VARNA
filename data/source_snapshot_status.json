@@ -1,9 +1,9 @@
 {
-  "updated_at": "2027-01-01",
+  "updated_at": "2027-01-02",
   "sources": {
     "olx.bg": {
       "status": "updated",
-      "snapshot_date": "2027-01-01",
+      "snapshot_date": "2027-01-02",
       "listings": 423
     },
     "imot.bg": {
